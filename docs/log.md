@@ -732,3 +732,9 @@ Checks:
 
 Checks in a real browser (headless Chrome, not in CI): every game played through its driver script with no script errors, light and dark, phone width; with unpkg.com blocked the offline note still appears.
 
+
+---
+
+## 2026-11-29 - CLAUDE.md kept local
+
+**[DECISION] D-057: `CLAUDE.md` is no longer tracked.** It holds instructions for Claude Code on this machine and is now listed in `.gitignore`. The `local-brain/` rule (D-001) is unchanged: `.gitignore` and the `githooks/` hooks still enforce it. Earlier commits still contain the file; history was not rewritten.
