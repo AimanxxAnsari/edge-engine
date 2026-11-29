@@ -42,11 +42,25 @@ MAX_BODY = 64 * 1024
 MAX_SECONDS = 24 * 3600.0
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
-STATIC = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
-    "/static/style.css": ("style.css", "text/css; charset=utf-8"),
-}
+_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+
+
+def _static_files() -> dict[str, tuple[str, str]]:
+    """URL path -> (file name, content type), fixed when the server module loads.
+
+    Only the page and the scripts and styles shipped in `static/` are served, so the
+    whitelist grows with each game module without listing files by hand.
+    """
+    folder = resources.files("edge_engine.web").joinpath("static")
+    files = {"/": ("index.html", "text/html; charset=utf-8")}
+    for entry in folder.iterdir():
+        kind = _TYPES.get(Path(entry.name).suffix)
+        if kind is not None and entry.is_file():
+            files[f"/static/{entry.name}"] = (entry.name, kind)
+    return files
+
+
+STATIC = _static_files()
 CSP = (
     "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self'; "
     "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
