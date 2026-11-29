@@ -30,6 +30,12 @@
   --act-double: #d7e4f2;
   --act-split: #efe2c4;
   --act-surrender: #e4dcee;
+  --bg-felt: #d9cdb2;
+  --bg-odd: #8c3b2e;
+  --bg-even: #3f5a73;
+  --bg-bar: #6b5536;
+  --checker-me: #1f1f1d;
+  --checker-them: #f7f4ec;
   --radius: 10px;
   color-scheme: light;
 }
@@ -60,6 +66,10 @@
     --act-double: #2c4058;
     --act-split: #554725;
     --act-surrender: #45395a;
+    --bg-felt: #4a4234;
+    --bg-odd: #9b4a3c;
+    --bg-even: #4f6f8c;
+    --bg-bar: #2e2618;
     color-scheme: dark;
   }
 }
@@ -261,6 +271,36 @@ kbd {
   border-radius: 4px;
   color: var(--muted);
 }
+
+/* backgammon */
+.bg-wrap { max-width: 640px; }
+.bg-board { width: 100%; height: auto; display: block; user-select: none; }
+.bg-felt { fill: var(--bg-felt); }
+.tri { cursor: pointer; }
+.tri.odd { fill: var(--bg-odd); }
+.tri.even { fill: var(--bg-even); }
+.tri.sel { fill: var(--accent); }
+.tri.focus { stroke: #f2d36b; stroke-width: 4; }
+.bg-bar { fill: var(--bg-bar); cursor: pointer; }
+.bg-bar.sel { fill: var(--accent); }
+.bg-tray { fill: var(--bg-bar); opacity: 0.85; cursor: pointer; }
+.bg-tray.can-off { stroke: #f2d36b; stroke-width: 3; }
+.checker { stroke-width: 2; }
+.checker.me { fill: var(--checker-me); stroke: #9a9a92; }
+.checker.them { fill: var(--checker-them); stroke: #5d5a52; }
+.movable .checker.me { stroke: #f2d36b; }
+.movable { cursor: pointer; }
+.checker-n { font-size: 14px; font-weight: 700; text-anchor: middle; pointer-events: none; }
+.checker-n.me { fill: #f7f4ec; }
+.checker-n.them { fill: #1f1f1d; }
+.pt-num { font-size: 11px; fill: var(--muted); text-anchor: middle; }
+.tray-n { font-size: 12px; fill: #f7f4ec; text-anchor: middle; }
+.shot-label { font-size: 11px; font-weight: 700; fill: #1f1f1d; text-anchor: middle; paint-order: stroke; stroke: #f2d36b; stroke-width: 3px; }
+.bg-board .target { fill: #f2d36b; stroke: #1f1f1d; stroke-width: 1.5; cursor: pointer; }
+.die-used { opacity: 0.3; }
+.race-row { display: grid; grid-template-columns: 7rem 1fr 5rem; gap: 10px; align-items: center; margin: 8px 0; }
+.race-bar { height: 18px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.race-fill { height: 100%; background: var(--accent); }
 
 .offline { max-width: 860px; margin: 24px auto; padding: 0 16px; color: var(--bad); }
 

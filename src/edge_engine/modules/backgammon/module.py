@@ -10,7 +10,7 @@ from ...core import GameModule, Kind, Question
 from ...rng import Rng
 from ...scoring import Score
 from . import bearoff, bots, shots
-from .board import Play, Position, legal_plays, render, result, start
+from .board import Play, Position, legal_plays, legal_sequences, render, result, start
 
 MODES = ("play", "shots", "cube")
 BOTS = ("greedy", "1ply", "random", "td")
@@ -49,6 +49,39 @@ class BGState:
     mistakes: list[tuple[float, str]] = field(default_factory=list)
     right: int = 0
     asked: int = 0
+    wheels: bool = False  # training wheels: the page may show pips and shots
+
+
+def _board_view(pos: Position, wheels: bool) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "points": list(pos.points),
+        "bar": pos.bar,
+        "opp_bar": pos.opp_bar,
+        "off": pos.off,
+        "opp_off": pos.opp_off,
+        "pips": None,
+        "shots": None,
+    }
+    if wheels:
+        out["pips"] = {"you": pos.pips(), "bot": pos.opp_pips()}
+        out["shots"] = {str(p): shots.shots(pos, p) for p in shots.blots(pos)}
+    return out
+
+
+def _play_tree(pos: Position, roll: tuple[int, int], plays: list[Play]) -> dict[str, Any]:
+    """Every legal order of moves as a tree: {"next": {"13/8:5": node}, "play": name}.
+
+    A move's key is source/destination:die (25 is the bar, 0 is off). Each path ends at
+    the name of the play it reaches, which is the answer the page sends.
+    """
+    names = {p.after.key(): str(p) for p in plays}
+    root: dict[str, Any] = {"next": {}, "play": None}
+    for moves, after in legal_sequences(pos, roll):
+        node = root
+        for m in moves:
+            node = node["next"].setdefault(f"{m.src}/{m.dst}:{m.die}", {"next": {}, "play": None})
+        node["play"] = names[after.key()]
+    return root
 
 
 class Backgammon(GameModule):
@@ -67,7 +100,7 @@ class Backgammon(GameModule):
             raise ValueError("need at least one game or spot")
         self.rng = rng
         self.bot = self._make_bot(bot)
-        s = BGState(mode=mode, rounds=rounds, bot=bot)
+        s = BGState(mode=mode, rounds=rounds, bot=bot, wheels=bool(config.get("wheels", False)))
         if mode == "play":
             self._new_game(s)
         else:
@@ -480,6 +513,44 @@ class Backgammon(GameModule):
                     (score.error, f"{s.roll[0]}-{s.roll[1]}: {answer} (−{score.error:.2f})")
                 )
         return s
+
+    # --- the web page ---------------------------------------------------------------------
+
+    def visual(self, s: BGState) -> dict[str, Any]:
+        """The board for the page, always from your side (you are X, moving 24 to 1).
+
+        Pip counts and shots are questions here, so they are sent only with training
+        wheels. With a checker play waiting, every legal order of moves is sent as a tree
+        so the page can let you click the play in any order.
+        """
+        out: dict[str, Any] = {"mode": s.mode, "stage": s.stage, "round": s.round_no}
+        out["rounds"] = s.rounds
+        if s.stage in ("move", "shot"):
+            out.update(_board_view(s.pos, s.wheels))
+            out.update(net=s.net, turn=s.turn_no, log=list(s.log), bot=s.bot)
+            if s.stage == "move":
+                out["roll"] = list(s.roll)
+                out["tree"] = _play_tree(s.pos, s.roll, s.plays)
+            else:
+                out["focus"] = self._exposed_blot(s.pos)
+            return out
+        if s.stage == "done":
+            out.update(net=s.net, log=list(s.log))
+            return out
+        sp = s.spot
+        out["kind"] = sp.kind
+        if sp.kind == "shots":
+            out.update(_board_view(sp.pos, s.wheels), focus=sp.blot)
+        elif sp.kind == "bearoff":
+            points = [0] * 24
+            for i in range(6):
+                points[i] = sp.mine[i]  # your home: points 1-6
+                points[23 - i] = -sp.theirs[i]  # the bot's home: your points 24-19
+            pos = Position(tuple(points), 0, 0, 15 - sum(sp.mine), 15 - sum(sp.theirs))
+            out.update(_board_view(pos, s.wheels))
+        else:
+            out.update(leader=sp.leader, trailer=sp.trailer)  # both are in the question
+        return out
 
     def describe(self, s: BGState) -> str:
         if s.stage == "spot":

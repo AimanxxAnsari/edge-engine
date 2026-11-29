@@ -658,3 +658,31 @@ Checks:
 *Found while trying it:* the chart, about forty rows, pushed the question far down the page; it now folds away and remembers being opened.
 
 *Not checked in a browser:* split hands and insurance taken (both are covered by the engine's own tests and the visual's data); browsers other than Chrome.
+
+---
+
+## 2026-11-29 - Phase 9e: the backgammon page
+
+**[DESIGN] 9e, backgammon in the browser.**
+- **Board:** an SVG board from your side (you are X, the dark checkers, moving from 24 to 1; your home board is bottom right), with numbered points, the bar, a bear-off tray, stacks above five shown with a number, and the dice (all four for doubles).
+- **Building a play by clicking:** click one of your checkers (outlined when it can move), then a destination dot, once per die. The board updates as you go, used dice grey out, and Undo starts again. The last move sends the play's name through the same question card as any other answer. Short lists of plays also show as buttons, and the text box suggests plays as you type.
+- **Every order works.** `legal_plays` keeps one move order per resulting position (13/10 10/5 and 13/8 8/5 are the same play). The page receives a tree of *every* legal order, each path ending at the name of the play it reaches, so whatever order you click is accepted. The search for those orders is now its own function, `legal_sequences`, used by both `legal_plays` and the page, so the rules live in one place.
+- **Drills:** the shots drill outlines the blot being asked about; the bear-off drill draws both home boards with the checkers already off in the trays; the race drill shows the two pip counts as bars. Cube questions are buttons with keys (`d`, `n`, `t`).
+- **`Backgammon.visual(state)`** and a new state field, `wheels`.
+
+**[DECISION] D-053: pip counts and shots are shown with training wheels only.** The game asks for both: your pip count every few turns and in the drills, and how many rolls hit a blot after your play. With wheels the page shows both pip counts and the number of hitting rolls under each of your single checkers; without, neither is sent.
+
+**[DECISION] D-054: send every legal move order, not just one per play.** The alternative, matching clicks against one stored order per play, would reject correct plays clicked in a different order. The worst case found over 400 positions and all 21 rolls is 2,329 orders (a 1-1); as a tree with shared starts this is small, and the opening position is about 5 KB.
+
+**[WORK] 9e built.** `legal_sequences` split out of `legal_plays` (the 23 backgammon tests pass unchanged); `Backgammon.visual`, `_board_view` and `_play_tree`; backgammon added to the web games; `app.js` gained the board, the click builder, dice, the race view, buttons for short play lists in board games, suggestions for long lists, and one place (`shortPrompt`) that trims move lists from prompts. 403 tests (5 new) and ruff.
+
+Checks:
+- **The tree is right:** over six games, every legal play is reachable, every path uses the same number of dice, and replaying each path with the page's own move rules (written again in Python in the test: bar is 25, off is 0, a lone enemy checker is hit) lands exactly on that play's position.
+- **Nothing early:** no pips or shots without wheels, the exact pip counts and shot numbers with them; the shot question's blot is the one outlined, and no move tree is sent then.
+- **Drills:** the bear-off board matches the drill's checkers and the trays hold the rest; the race shows the leader's and trailer's pips.
+- **Same play:** ten answers through the pool and through `Session` give the same scores and boards.
+- **In a real browser** (headless Chrome, not in CI): plays built by clicking over several turns, Undo, the shot question after a play, wheels with pips, the shots, bear-off and race drills with their buttons; light and dark; phone width with no sideways scrolling; no console errors.
+
+*Found while trying it:* the dice did not show which ones were used while building a play; they now grey out.
+
+*Not checked in a browser:* entering from the bar and bearing off by clicking (both are in the tree test, which replays every path); browsers other than Chrome.

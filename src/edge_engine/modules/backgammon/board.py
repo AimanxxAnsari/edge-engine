@@ -129,8 +129,14 @@ def _single_moves(pos: Position, die: int) -> list[tuple[Move, Position]]:
     return out
 
 
-def legal_plays(pos: Position, roll: tuple[int, int]) -> list[Play]:
-    """Every distinct legal play for this roll (one per resulting position)."""
+def legal_sequences(
+    pos: Position, roll: tuple[int, int]
+) -> list[tuple[tuple[Move, ...], Position]]:
+    """Every legal order of moves for this roll, with the position each one reaches.
+
+    Several orders can reach the same position (13/10 10/5 and 13/8 8/5); `legal_plays`
+    keeps one of each, and the web page uses all of them so any order can be clicked.
+    """
     a, b = roll
     orders = [[a] * 4] if a == b else [[a, b], [b, a]]
     found: list[tuple[tuple[Move, ...], Position]] = []
@@ -156,8 +162,13 @@ def legal_plays(pos: Position, roll: tuple[int, int]) -> list[Play]:
         with_big = [(m, p) for m, p in plays if m[0].die == big]
         if with_big:
             plays = with_big
+    return plays
+
+
+def legal_plays(pos: Position, roll: tuple[int, int]) -> list[Play]:
+    """Every distinct legal play for this roll (one per resulting position)."""
     unique: dict[tuple, Play] = {}
-    for m, p in plays:
+    for m, p in legal_sequences(pos, roll):
         unique.setdefault(p.key(), Play(m, p))
     return list(unique.values())
 
