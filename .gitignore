@@ -30,3 +30,6 @@ node_modules/
 # Env
 .env
 .env.*
+
+# Local instructions for Claude Code: kept on this machine only
+CLAUDE.md
