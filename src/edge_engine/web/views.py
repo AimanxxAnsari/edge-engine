@@ -44,7 +44,17 @@ def question_view(q: Question) -> dict[str, Any]:
         "target_seconds": q.target_seconds,
         "skippable": q.skippable,
         "hint": HINTS.get(q.kind, ""),
+        "keys": _shortcuts(q),
     }
+
+
+def _shortcuts(q: Question) -> dict[str, str]:
+    """One-letter keys for a short list of choices ('h' for hit). Long lists, such as
+    chess moves, are typed or clicked instead."""
+    if q.kind is not Kind.DECISION or len(q.choices) > 6:
+        return {}
+    keys = q.params.get("keys", {})
+    return {k: v for k, v in keys.items() if len(k) == 1 and v in q.choices}
 
 
 def score_view(score: Score) -> dict[str, Any]:

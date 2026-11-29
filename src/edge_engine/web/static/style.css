@@ -20,6 +20,16 @@
   --sq-selected: rgba(47, 93, 138, 0.55);
   --piece-white: #fbfaf6;
   --piece-black: #1d1d1b;
+  --felt: #1f5e44;
+  --felt-ink: #f1efe6;
+  --card: #ffffff;
+  --card-ink: #1d1d1b;
+  --card-back: #8a2d2d;
+  --act-hit: #f3d9d4;
+  --act-stand: #d8ead9;
+  --act-double: #d7e4f2;
+  --act-split: #efe2c4;
+  --act-surrender: #e4dcee;
   --radius: 10px;
   color-scheme: light;
 }
@@ -43,6 +53,13 @@
     --sq-light: #b9ad97;
     --sq-dark: #7a6249;
     --sq-selected: rgba(127, 176, 224, 0.6);
+    --felt: #173f2f;
+    --card: #efeee8;
+    --act-hit: #5a3530;
+    --act-stand: #2f4a33;
+    --act-double: #2c4058;
+    --act-split: #554725;
+    --act-surrender: #45395a;
     color-scheme: dark;
   }
 }
@@ -206,6 +223,44 @@ select {
 .review .played { fill: none; stroke: var(--accent); stroke-width: 2.5; }
 .review .dot { fill: var(--accent); }
 .review .dot.bad { fill: var(--bad); }
+
+/* blackjack */
+.felt { background: var(--felt); color: var(--felt-ink); border-color: var(--felt); }
+.felt .muted, .felt span { color: var(--felt-ink); opacity: 0.85; }
+.bj-hand { margin: 10px 0; padding: 6px 8px; border-radius: 8px; border: 2px solid transparent; }
+.bj-hand.active { border-color: #f2d36b; }
+.bj-cards { display: flex; gap: 6px; flex-wrap: wrap; }
+.bj-label { margin-top: 4px; }
+.bj-rules { font-size: 0.85rem; opacity: 0.8; margin-top: 8px; }
+.bj-hud { font-variant-numeric: tabular-nums; }
+.card { display: block; }
+.card-face { fill: var(--card); stroke: rgba(0, 0, 0, 0.25); stroke-width: 1.5; }
+.card-corner { fill: var(--card-ink); font-size: 13px; font-weight: 700; }
+.card-centre { fill: var(--card-ink); font-size: 28px; font-weight: 700; }
+.card-back { fill: var(--card-back); stroke: rgba(0, 0, 0, 0.3); stroke-width: 1.5; }
+.card-back-inner { fill: none; stroke: rgba(255, 255, 255, 0.45); stroke-width: 2; stroke-dasharray: 4 3; }
+
+.chart-wrap { overflow-x: auto; margin-top: 8px; }
+details > summary { cursor: pointer; }
+.bj-chart { border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.bj-chart th, .bj-chart td { padding: 3px 6px; text-align: center; border: 1px solid var(--line); min-width: 2rem; }
+.bj-chart th { font-weight: 500; color: var(--muted); }
+.bj-chart .bj-section { text-align: left; color: var(--ink); font-weight: 600; padding-top: 8px; }
+.bj-chart td.act-hit { background: var(--act-hit); }
+.bj-chart td.act-stand { background: var(--act-stand); }
+.bj-chart td.act-double { background: var(--act-double); }
+.bj-chart td.act-split { background: var(--act-split); }
+.bj-chart td.act-surrender { background: var(--act-surrender); }
+.bj-chart td.here { outline: 3px solid var(--accent); outline-offset: -2px; font-weight: 700; }
+
+kbd {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.75em;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+}
 
 .offline { max-width: 860px; margin: 24px auto; padding: 0 16px; color: var(--bad); }
 

@@ -260,6 +260,143 @@
       <${ReviewGraph} review=${v.review} />`;
   }
 
+  // --- blackjack --------------------------------------------------------------------------
+
+  const rank = (c) => (c === "T" ? "10" : c);
+
+  // Cards carry ranks only: the engine has no suits, so the page draws none.
+  function PlayingCard({ card, small }) {
+    const w = small ? 44 : 64;
+    const h = small ? 62 : 90;
+    if (card === null) {
+      return html`
+        <svg class="card" width=${w} height=${h} viewBox="0 0 64 90" role="img" aria-label="face-down card">
+          <rect x="1" y="1" width="62" height="88" rx="7" class="card-back" />
+          <rect x="7" y="7" width="50" height="76" rx="4" class="card-back-inner" />
+        </svg>`;
+    }
+    const r = rank(card);
+    return html`
+      <svg class="card" width=${w} height=${h} viewBox="0 0 64 90" role="img" aria-label=${"card " + r}>
+        <rect x="1" y="1" width="62" height="88" rx="7" class="card-face" />
+        <text x="7" y="18" class="card-corner">${r}</text>
+        <text x="57" y="82" class="card-corner" text-anchor="end">${r}</text>
+        <text x="32" y="46" class="card-centre" text-anchor="middle" dominant-baseline="central">${r}</text>
+      </svg>`;
+  }
+
+  function totalText(hand) {
+    if (hand.total === null) return "";
+    if (hand.total > 21) return `bust ${hand.total}`;
+    return `${hand.soft ? "soft" : "hard"} ${hand.total}`;
+  }
+
+  function HandView({ hand, title, small }) {
+    const flags = [hand.doubled && "doubled", hand.surrendered && "surrendered", hand.split && "split"]
+      .filter(Boolean);
+    return html`
+      <div class=${"bj-hand" + (hand.active ? " active" : "")}>
+        <div class="bj-cards">
+          ${hand.cards.map((c, i) => html`<${PlayingCard} key=${i} card=${c} small=${small} />`)}
+        </div>
+        <div class="bj-label">
+          <strong>${title}</strong> ${totalText(hand)}
+          ${hand.bet !== undefined ? ` · bet ${hand.bet}` : ""}
+          ${flags.length ? ` · ${flags.join(", ")}` : ""}
+        </div>
+      </div>`;
+  }
+
+  // Built only from counts already revealed this hand: the live count is the next question.
+  function CountHud({ round, revealed }) {
+    const find = (id) => revealed.find((t) => t.question_id === `r${round}-${id}`);
+    const rc = find("rc");
+    const tc = find("tc");
+    const bet = find("bet");
+    if (!rc) return null;
+    return html`
+      <p class="panel bj-hud">Count at the start of this hand: running <strong>${rc.truth}</strong>
+        ${tc ? html` · true <strong>${tc.truth}</strong>` : ""}
+        ${bet ? ` · you bet ${bet.answer}, the count says ${bet.truth}` : ""}</p>`;
+  }
+
+  const ACTION_CLASS = {
+    H: "hit", S: "stand", D: "double", Ds: "double", P: "split",
+    Rh: "surrender", Rs: "surrender", Rp: "surrender",
+  };
+
+  function StrategyChart({ chart }) {
+    const sections = [["hard", "Hard totals"], ["soft", "Soft totals"], ["pair", "Pairs"]];
+    const here = (key, i) => chart.here && chart.here.row === key && chart.here.up === chart.ups[i];
+    return html`
+      <details class="panel wheels">
+        <summary><strong>Basic strategy chart</strong>
+          ${chart.here ? " (your hand is outlined)" : ""}</summary>
+        <div class="chart-wrap">
+          <table class="bj-chart">
+            <thead><tr><th></th>${chart.upcards.map((u) => html`<th key=${u}>${rank(u)}</th>`)}</tr></thead>
+            ${sections.map(([kind, name]) => html`
+              <tbody key=${kind}>
+                <tr><th colspan=${chart.upcards.length + 1} class="bj-section">${name}</th></tr>
+                ${chart.rows.filter((r) => r.key.startsWith(kind)).map((r) => html`
+                  <tr key=${r.key}>
+                    <th>${r.key.split(" ")[1]}</th>
+                    ${r.cells.map((c, i) => html`<td key=${i}
+                      class=${"act-" + ACTION_CLASS[c] + (here(r.key, i) ? " here" : "")}>${c}</td>`)}
+                  </tr>`)}
+              </tbody>`)}
+          </table>
+        </div>
+        <p class="muted">H hit · S stand · D double (else hit) · Ds double (else stand) · P split ·
+          Rh, Rs, Rp surrender (else hit, stand, split). Your hand is outlined. The chart is for a
+          fresh shoe; the exact best play can differ with the cards already out.</p>
+      </details>`;
+  }
+
+  function PreviousHand({ prev }) {
+    const title = (i) => (prev.hands.length > 1 ? `Hand ${i + 1}` : "You");
+    return html`
+      <div class="panel">
+        <h2>Last hand (hand ${prev.hand_no})</h2>
+        <${HandView} hand=${prev.dealer} title="Dealer" small=${true} />
+        ${prev.hands.map((h, i) => html`<${HandView} key=${i} hand=${h} title=${title(i)} small=${true} />`)}
+        ${prev.log.map((line, i) => html`<p key=${i} class="muted">${line}</p>`)}
+      </div>`;
+  }
+
+  function BlackjackVisual({ view, revealed }) {
+    const v = view.visual;
+    if (v.mode === "drill") {
+      return html`
+        <div class="panel felt">
+          <h2>${v.cards.length ? `Count drill: cards ${v.first}-${v.last} of ${v.total}` : "Drill finished"}</h2>
+          <div class="bj-cards">
+            ${v.cards.map((c, i) => html`<${PlayingCard} key=${v.first + "-" + i} card=${c} />`)}
+          </div>
+        </div>`;
+    }
+    const sign = v.net > 0 ? "+" : "";
+    const title = (i) => (v.hands.length > 1 ? `Hand ${i + 1}` : "You");
+    return html`
+      <div class="panel felt">
+        <div class="row spread">
+          <h2>${v.stage === "done" ? "All hands played" : `Hand ${v.round + 1} of ${v.rounds}`}</h2>
+          <span>net ${sign}${v.net} units · ${v.cards_left} cards left</span>
+        </div>
+        ${v.shuffled && html`<p>The shoe has been shuffled: the count starts again at 0.</p>`}
+        ${v.dealer
+          ? html`
+            <${HandView} hand=${v.dealer} title="Dealer" />
+            ${v.hands.map((h, i) => html`<${HandView} key=${i} hand=${h} title=${title(i)} />`)}`
+          : v.stage === "bet" && html`<p>Count the cards from the last hand, then place your bet.</p>`}
+        ${v.log.map((line, i) => html`<p key=${i}>${line}</p>`)}
+        <p class="bj-rules">${v.rules}</p>
+      </div>
+      ${v.mode === "count" && v.stage === "decide" && html`<${CountHud} round=${v.round} revealed=${revealed} />`}
+      ${v.chart && html`<${StrategyChart} chart=${v.chart} />`}
+      ${v.previous && html`<${PreviousHand} prev=${v.previous} />`}`;
+  }
+
   // --- the games the page knows ------------------------------------------------------------
 
   // A game without an entry has no web page yet (D-042). `screen`: also show the game's
@@ -279,6 +416,15 @@
         { key: "mode", label: "Mode", choices: ["play", "drills"], value: "play" },
         { key: "colour", label: "Colour", choices: ["white", "black"], value: "white" },
         { key: "depth", label: "Engine depth", type: "number", min: 1, max: 6, value: "3" },
+      ],
+    },
+    blackjack: {
+      Visual: BlackjackVisual,
+      screen: false,
+      options: [
+        { key: "mode", label: "Mode", choices: ["strategy", "count", "drill"], value: "strategy" },
+        { key: "hands", label: "Hands", type: "number", min: 1, value: "20" },
+        { key: "decks", label: "Decks", type: "number", min: 1, max: 8, value: "6" },
       ],
     },
   };
@@ -309,13 +455,33 @@
       </div>`;
   }
 
+  // Buttons for a short list of choices, with one-letter keys where the game has them.
+  function ChoiceButtons({ q, busy, onSubmit }) {
+    const keys = q.keys || {};
+    const keyFor = Object.fromEntries(Object.entries(keys).map(([k, c]) => [c, k]));
+    useEffect(() => {
+      function down(e) {
+        if (busy || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
+        const choice = keys[e.key.toLowerCase()];
+        if (choice) {
+          e.preventDefault();
+          onSubmit(choice);
+        }
+      }
+      window.addEventListener("keydown", down);
+      return () => window.removeEventListener("keydown", down);
+    }, [q.id, busy]);
+    return html`<div class="row">
+      ${q.choices.map((c) => html`
+        <button key=${c} disabled=${busy} onClick=${() => onSubmit(c)}>
+          ${c}${keyFor[c] ? html` <kbd>${keyFor[c]}</kbd>` : ""}</button>`)}
+    </div>`;
+  }
+
   function AnswerInput({ q, value, setValue, onSubmit, busy, boardAnswers }) {
     const submit = (e) => { e.preventDefault(); onSubmit(value); };
     if (q.kind === "decision" && !boardAnswers) {
-      return html`<div class="row">
-        ${q.choices.map((c) => html`
-          <button key=${c} disabled=${busy} onClick=${() => onSubmit(c)}>${c}</button>`)}
-      </div>`;
+      return html`<${ChoiceButtons} q=${q} busy=${busy} onSubmit=${onSubmit} />`;
     }
     if (q.kind === "interval") {
       const [lo, hi] = value.split(" ");
@@ -525,7 +691,8 @@
         </div>
         ${!view.done && html`<button onClick=${onQuit}>Stop</button>`}
       </div>
-      <${game.Visual} view=${view} revealedIds=${revealedIds} onMove=${onPicture} />
+      <${game.Visual} view=${view} revealedIds=${revealedIds} revealed=${batches.flat()}
+        onMove=${onPicture} />
       ${view.done
         ? html`<${Summary} result=${view.result} onBack=${onBack} onAgain=${onAgain} />`
         : html`
