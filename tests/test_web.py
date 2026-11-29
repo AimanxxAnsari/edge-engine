@@ -132,7 +132,7 @@ def test_check_needs_wheels():
 def test_pool_refuses_bad_requests():
     pool = SessionPool(None)
     with pytest.raises(ApiError, match="no web page"):
-        pool.start("poker")  # no visuals yet (D-042)
+        pool.start("market")  # no visuals yet (D-042)
     with pytest.raises(ApiError, match="rounds"):
         pool.start("dice", options={"rounds": 0})
     with pytest.raises(ApiError, match="unknown or expired"):
@@ -201,6 +201,7 @@ def test_http_plays_a_whole_game(live):
         "chess",
         "blackjack",
         "backgammon",
+        "poker",
     ]
     status, view, _ = call(
         live, "POST", "/api/sessions", {"game": "dice", "seed": 4, "options": {"rounds": 2}}
@@ -636,3 +637,100 @@ def test_backgammon_plays_the_same_through_the_pool_and_session():
         assert view["visual"].get("points") == (
             list(direct.state.pos.points) if direct.state.stage in ("move", "shot") else None
         )
+
+
+# --- poker page (9f) ----------------------------------------------------------------------
+
+
+def pk_session(seed=3, **config):
+    return Session(get_module("poker"), seed=seed, config=config)
+
+
+def pk_answer(s):
+    q = s.question
+    s.answer(q.choices[0] if q.choices else 0.5, 1.0)
+
+
+def test_poker_never_sends_the_bots_card_during_a_hand():
+    for mode in ("kuhn", "leduc"):
+        s = pk_session(mode=mode)
+        for _ in range(15):
+            if s.done:
+                break
+            v = s.module.visual(s.state)
+            bot_card = "JQK"[s.state.deal[1 - s.state.hero]]
+            assert v["you"] == "JQK"[s.state.deal[s.state.hero]]
+            assert "bot_card" not in v and set(v) >= {"pot", "paid", "seat"}
+            assert v["pot"] == v["paid"]["you"] + v["paid"]["bot"]
+            if v["previous"]:  # a finished hand shows both cards
+                assert v["previous"]["bot"] in "JQK"
+            assert bot_card  # the deal exists; it is just not in the visual
+            json.dumps(jsonable(v), allow_nan=False)
+            pk_answer(s)
+
+
+def test_leduc_public_card_appears_only_in_the_second_round():
+    seen_hidden = seen_shown = False
+    for seed in range(20):
+        s = pk_session(seed=seed, mode="leduc", hands=3)
+        while not s.done:
+            v = s.module.visual(s.state)
+            second = "/" in s.module.rules._norm(s.state.history)
+            assert (v["public"] is not None) == second
+            seen_hidden |= not second
+            seen_shown |= second
+            pk_answer(s)
+        if seen_hidden and seen_shown:
+            return
+    pytest.fail("never reached a Leduc second round")
+
+
+def test_kuhn_pot_counts_the_antes_and_every_bet():
+    s = pk_session(mode="kuhn")
+    s.state.history = "pb"
+    assert s.module._paid(s.state) == [1, 2]
+    s.state.history = "pbb"
+    assert s.module._paid(s.state) == [2, 2]
+
+
+def test_poker_last_decision_matches_the_explanation():
+    s = pk_session(mode="kuhn")
+    q = s.question
+    explanation = s.module.explain(s.state, q)
+    s.answer(q.choices[0], 1.0)
+    d = s.module.visual(s.state)["last_decision"]
+    assert d["chosen"] == q.choices[0]
+    assert [a["name"] for a in d["actions"]] == list(q.choices)
+    assert abs(sum(a["mix"] for a in d["actions"]) - 1) < 1e-6
+    for a in d["actions"]:
+        assert f"{a['name']} {a['ev']:+.3f}" in explanation
+        assert f"{a['name']} {a['mix']:.0%}" in explanation
+
+
+def test_spots_reveal_the_outs_then_the_equity_and_reset_for_the_next_spot():
+    s = pk_session(mode="spots", hands=2)
+    v = s.module.visual(s.state)
+    assert v["outs"] is None and v["equity"] is None and len(v["you"]) == 2
+    s.answer(0.0, 1.0)  # outs
+    v = s.module.visual(s.state)
+    assert v["outs"] and v["equity"] is None
+    s.answer(0.3, 1.0)  # equity
+    v = s.module.visual(s.state)
+    assert 0 < v["equity"] < 1
+    while s.state.hand_no == 0:
+        pk_answer(s)
+    v = s.module.visual(s.state)
+    assert v["spot"] == 1 and v["outs"] is None and v["equity"] is None
+
+
+def test_poker_plays_the_same_through_the_pool_and_session():
+    pool = SessionPool(None)
+    view = pool.start("poker", seed=4, options={"mode": "leduc", "hands": 3})
+    direct = Session(get_module("poker"), seed=4, config={"mode": "leduc", "hands": 3})
+    while not view["done"]:
+        q = direct.question
+        text = q.choices[-1]
+        view = pool.answer(view["id"], text, 1.0)
+        turns = direct.answer(text, 1.0)
+        assert [t["score"]["points"] for t in view["revealed"]] == [t.score.points for t in turns]
+    assert view["result"]["result"] == direct.finish().result
