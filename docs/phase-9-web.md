@@ -9,8 +9,8 @@ edge-engine serve            # http://127.0.0.1:8765/ opens in your browser
 edge-engine serve --no-log   # play without saving answers
 ```
 
-Games get a page one at a time, each with its own visuals. So far: the dice demo, chess
-and blackjack. Every game still plays in the terminal (`edge-engine play <game>`).
+Games get a page one at a time, each with its own visuals. So far: the dice demo, chess,
+blackjack and backgammon. Every game still plays in the terminal (`edge-engine play <game>`).
 
 ## How a game moves
 
@@ -83,6 +83,26 @@ already answered for the hand you are playing. The basic strategy chart appears 
 training wheels, because a fixed chart gives most decisions away.
 
 Settings: strategy, count or drill mode, the number of hands and the number of decks.
+
+## Backgammon
+
+You are X, the dark checkers, moving from 24 to 1. Click one of your checkers (they are
+outlined when they can move), then one of the dots, once for each die. The board updates as
+you go, used dice grey out, and Undo starts again. When the last die is used, the play is
+sent. You can also pick from the list or type the play (`13/8 8/5`).
+
+The same play can be made in different orders: 13/10 10/5 and 13/8 8/5 end in the same
+place. The page receives every legal order as a tree, each path ending at the play it
+reaches, so any order you click is accepted.
+
+Pip counts and shots (the rolls of 36 that hit a single checker) are questions in this
+game, so the page shows them only with training wheels. For a blot $`d`$ pips away (1 to
+6) with nothing in the way, the hitting rolls are the 11 that contain a $`d`$, plus the
+ordered pairs that add up to $`d`$, plus any double whose three or four steps make $`d`$:
+12 for a blot 2 away (1-1), 15 for 4 away (1-3, 3-1, 2-2, and 1-1 in four steps), 17 for
+6 away. Further away only combinations count, and blocked points cut them.
+
+Settings: play, shots or cube drills, the bot, and the number of games.
 
 ## Scoring is the same everywhere
 
