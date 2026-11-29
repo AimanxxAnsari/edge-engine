@@ -701,7 +701,7 @@ Checks:
 
 **[DECISION] D-055: the page gets each answer only after it is revealed.** The bot's card is never sent during a hand. The last-decision bars use only the numbers the explanation already showed (EVs and the equilibrium mix). In spots, the outs are sent after the outs question and the equity after the equity question; the pot-odds, call and MDF answers are not drawn at all, because they are simple arithmetic on numbers the page has and the reveal explains them.
 
-**[WORK] 9f built.** `Poker.visual`, `_decision_view`, `_paid` (Kuhn: an ante of 1 plus 1 per bet or call; Leduc: the rules' own `contributions`), the state fields above; poker added to the web games; `app.js` gained the poker table, the decision bars, the last hand, the spot table and suited cards. Tests and ruff below.
+**[WORK] 9f built.** `Poker.visual`, `_decision_view`, `_paid` (Kuhn: an ante of 1 plus 1 per bet or call; Leduc: the rules' own `contributions`), the state fields above; poker added to the web games; `app.js` gained the poker table, the decision bars, the last hand, the spot table and suited cards. 409 tests pass with `--runslow` (6 new); ruff clean.
 
 Checks:
 - **Hidden cards:** over fifteen answers in Kuhn and in Leduc the visual never holds the bot's card, and the pot always equals what the two seats put in; the Leduc public card is present exactly when the hand is in its second round.
