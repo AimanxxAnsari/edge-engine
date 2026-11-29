@@ -195,7 +195,7 @@ def call(port, method, path, body=None, headers=None, raw=None):
 
 def test_http_plays_a_whole_game(live):
     status, games, _ = call(live, "GET", "/api/games")
-    assert status == 200 and [g["name"] for g in games["games"]] == ["dice", "chess"]
+    assert status == 200 and [g["name"] for g in games["games"]] == ["dice", "chess", "blackjack"]
     status, view, _ = call(
         live, "POST", "/api/sessions", {"game": "dice", "seed": 4, "options": {"rounds": 2}}
     )
@@ -406,3 +406,100 @@ def test_chess_over_http_accepts_uci_as_well_as_san(live):
         live, "POST", f"/api/sessions/{view['id']}/answer", {"text": "Ke2e9", "seconds": 2}
     )
     assert status == 400
+
+
+# --- blackjack page (9d) -------------------------------------------------------------------
+
+
+def bj_session(seed=3, wheels=False, **config):
+    return Session(get_module("blackjack"), seed=seed, config=config, wheels=wheels)
+
+
+def play_until(s, stop):
+    """Answer with 'stand' (or the first choice) until stop(session) is true."""
+    while not s.done and not stop(s):
+        q = s.question
+        if q.kind is Kind.DECISION:
+            s.answer("stand" if "stand" in q.choices else q.choices[0], 1.0)
+        else:
+            s.answer(1.0, 1.0)
+
+
+def test_blackjack_hides_the_hole_card_until_it_is_turned_over():
+    s = bj_session()
+    play_until(s, lambda s: s.question.category.startswith("decision"))
+    v = s.module.visual(s.state)
+    assert v["dealer"]["cards"][1] is None and v["dealer"]["total"] is None
+    assert v["dealer"]["cards"][0] == s.state.dealer[0]
+    assert v["hands"][0]["active"] and v["hands"][0]["cards"] == s.state.hands[0].cards
+    assert v["chart"] is None  # no chart without training wheels
+    json.dumps(jsonable(v), allow_nan=False)
+
+
+def test_blackjack_previous_hand_is_shown_in_full():
+    s = bj_session()
+    play_until(s, lambda s: s.state.round_no >= 1)
+    prev = s.module.visual(s.state)["previous"]
+    assert prev["hand_no"] == s.state.round_no  # hands can end before any question
+    assert None not in prev["dealer"]["cards"] and len(prev["dealer"]["cards"]) >= 2
+    assert prev["log"]
+
+
+def test_blackjack_count_mode_never_sends_the_live_count():
+    s = bj_session(mode="count")
+    for _ in range(12):
+        v = s.module.visual(s.state)
+        text = json.dumps(jsonable(v)).lower()
+        assert "count" not in set(v) and "running" not in text and "true_count" not in text
+        if v["stage"] == "bet":
+            assert v["dealer"] is None and v["hands"] == []
+        q = s.question
+        s.answer(("stand" if "stand" in q.choices else q.choices[0]) if q.choices else 1.0, 1.0)
+
+
+def test_blackjack_chart_comes_with_wheels_and_matches_the_explanation():
+    for seed in range(40):
+        s = bj_session(seed=seed, wheels=True)
+        play_until(s, lambda s: s.question.category.startswith("decision"))
+        if s.done:
+            continue
+        chart = s.module.visual(s.state)["chart"]
+        assert chart["upcards"] == ["2", "3", "4", "5", "6", "7", "8", "9", "T", "A"]
+        here = chart["here"]
+        if here is None:
+            continue
+        row = next(r for r in chart["rows"] if r["key"] == here["row"])
+        code = row["cells"][chart["ups"].index(here["up"])]
+        assert f"Basic strategy chart: {code}." in s.aid().explanation
+        return
+    pytest.fail("no two-card decision with a chart cell in 40 seeds")
+
+
+def test_blackjack_drill_shows_the_cards_being_counted():
+    s = bj_session(mode="drill")
+    v = s.module.visual(s.state)
+    assert v["mode"] == "drill" and v["first"] == 1 and v["total"] == 52
+    assert v["cards"] == list(s.question.params["batch"])
+
+
+def test_short_decisions_get_keyboard_shortcuts_and_long_ones_do_not():
+    s = bj_session()
+    play_until(s, lambda s: s.question.category.startswith("decision"))
+    keys = session_view("x", s)["question"]["keys"]
+    assert keys and set(keys.values()) <= set(s.question.choices)
+    assert keys.get("s") == "stand"
+    assert session_view("x", chess_session())["question"]["keys"] == {}
+    assert session_view("x", Session(get_module("dice"), seed=1))["question"]["keys"] == {}
+
+
+def test_blackjack_plays_the_same_through_the_pool_and_session():
+    pool = SessionPool(None)
+    view = pool.start("blackjack", seed=7, options={"hands": 4})
+    direct = Session(get_module("blackjack"), seed=7, config={"hands": 4})
+    while not view["done"]:
+        q = direct.question
+        text = ("stand" if "stand" in q.choices else q.choices[0]) if q.choices else "0.5"
+        view = pool.answer(view["id"], text, 1.0)
+        turns = direct.answer(parse_answer(q, text), 1.0)
+        assert [t["score"]["points"] for t in view["revealed"]] == [t.score.points for t in turns]
+    assert direct.done and view["result"]["result"] == direct.finish().result

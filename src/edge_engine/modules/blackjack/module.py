@@ -13,11 +13,24 @@ from ...scoring import Score
 from . import count as hilo
 from .cards import HILO, VALUE, Rules, Shoe, is_blackjack, label, show, total
 from .ev import ACTIONS, Situation, Solver, comp_from_counts, comp_without
-from .strategy import table
+from .strategy import UP_LABEL, UPCARDS, table
 
 MODES = ("strategy", "count", "drill")
 KEYS = {"h": "hit", "s": "stand", "d": "double", "p": "split", "r": "surrender"}
 MAX_HANDS = 4
+
+
+def _hand_view(cards: list[str], hand: Hand | None = None) -> dict[str, Any]:
+    t, soft = total(cards)
+    view: dict[str, Any] = {"cards": list(cards), "total": t, "soft": soft}
+    if hand is not None:
+        view.update(
+            bet=hand.bet,
+            doubled=hand.doubled,
+            surrendered=hand.surrendered,
+            split=hand.split,
+        )
+    return view
 
 
 @lru_cache(maxsize=8)
@@ -71,6 +84,9 @@ class BJState:
     drill_cards: list[str] = field(default_factory=list)
     drill_pos: int = 0
     drill_tc: tuple[int, float] = (0, 1.0)
+    # web page
+    wheels: bool = False  # training wheels: the page may show the strategy chart
+    prev_table: dict[str, Any] | None = None  # the last finished hand, card by card
 
 
 def _flag(config: Mapping[str, Any], key: str, default: bool) -> bool:
@@ -122,6 +138,7 @@ class Blackjack(GameModule):
             shoe=shoe,
             bust_questions=_flag(config, "bust", mode == "strategy"),
             batch=int(config.get("batch", 4)),
+            wheels=_flag(config, "wheels", False),
         )
         if mode == "drill":
             if not 1 <= state.batch <= 13:
@@ -317,6 +334,12 @@ class Blackjack(GameModule):
     def _end_round(self, s: BJState) -> None:
         self._reveal_hole(s)
         s.prev_log = [f"Hand {s.round_no + 1}:"] + [f"  {line}" for line in s.log]
+        s.prev_table = {
+            "hand_no": s.round_no + 1,
+            "dealer": _hand_view(s.dealer),
+            "hands": [_hand_view(h.cards, h) for h in s.hands],
+            "log": list(s.log),
+        }
         s.round_no += 1
         if s.round_no >= s.rounds:
             s.stage = "done"
@@ -603,6 +626,69 @@ class Blackjack(GameModule):
             s.count_asked += 1
             s.count_right += bool(score.correct)
         return s
+
+    # --- the web page --------------------------------------------------------------
+
+    def visual(self, s: BJState) -> dict[str, Any]:
+        """The table for the page. The hole card stays hidden until it is turned over, the
+        live count is never sent (it is the next hand's question), and the strategy chart
+        only comes with training wheels, because it gives most decisions away."""
+        if s.mode == "drill":
+            end = min(s.drill_pos + s.batch, len(s.drill_cards))
+            return {
+                "mode": "drill",
+                "cards": s.drill_cards[s.drill_pos : end] if s.stage == "drill" else [],
+                "first": s.drill_pos + 1,
+                "last": end,
+                "total": len(s.drill_cards),
+            }
+        playing = s.stage in ("insurance", "decide")
+        dealer = None
+        if playing:
+            dealer = (
+                _hand_view(s.dealer)
+                if s.hole_seen
+                else {
+                    "cards": [s.dealer[0], None],
+                    "total": None,
+                    "soft": False,
+                }
+            )
+        hands = []
+        if playing:
+            for i, h in enumerate(s.hands):
+                view = _hand_view(h.cards, h)
+                view["active"] = s.stage == "decide" and i == s.active
+                hands.append(view)
+        return {
+            "mode": s.mode,
+            "stage": s.stage,
+            "round": s.round_no,
+            "rounds": s.rounds,
+            "net": s.net,
+            "cards_left": s.shoe.remaining,
+            "rules": s.rules.describe(),
+            "shuffled": s.shuffled and s.asked_this_round == 0,
+            "dealer": dealer,
+            "hands": hands,
+            "log": list(s.log) if playing else [],
+            "previous": s.prev_table,
+            "chart": self._chart_view(s) if s.wheels and s.stage == "decide" else None,
+        }
+
+    def _chart_view(self, s: BJState) -> dict[str, Any]:
+        hand = s.hands[s.active]
+        key = self._chart_key(hand)
+        here = None
+        if key and len(hand.cards) == 2 and not hand.split:  # as in the explanation
+            here = {"row": key, "up": VALUE[s.dealer[0]]}
+        rows = [{"key": k, "cells": [row[u] for u in UPCARDS]} for k, row in chart(s.rules).items()]
+        return {
+            "upcards": [UP_LABEL[u] for u in UPCARDS],
+            "ups": list(UPCARDS),
+            "rows": rows,
+            "here": here,
+        }
 
     # --- text ------------------------------------------------------------------
 

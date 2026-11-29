@@ -9,8 +9,8 @@ edge-engine serve            # http://127.0.0.1:8765/ opens in your browser
 edge-engine serve --no-log   # play without saving answers
 ```
 
-Games get a page one at a time, each with its own visuals. So far: the dice demo and
-chess. Every game still plays in the terminal (`edge-engine play <game>`).
+Games get a page one at a time, each with its own visuals. So far: the dice demo, chess
+and blackjack. Every game still plays in the terminal (`edge-engine play <game>`).
 
 ## How a game moves
 
@@ -69,6 +69,20 @@ is "your move". The board vision drills ask how many moves a piece has, so there
 gets them.
 
 Settings on the start page: play or drills, your colour and the engine's depth (1 to 6).
+
+## Blackjack
+
+The table shows the dealer's up card with the hole card face down, your hands with their
+totals and bets, and the last hand in full, card by card, because counting needs every
+card. Decisions are buttons, with keys: `h` hit, `s` stand, `d` double, `p` split, `r`
+surrender, and `t` or `d` for insurance.
+
+Two things are held back on purpose. The live running count is never sent, because it is
+the next hand's first question; in count mode the page shows only the counts you have
+already answered for the hand you are playing. The basic strategy chart appears only with
+training wheels, because a fixed chart gives most decisions away.
+
+Settings: strategy, count or drill mode, the number of hands and the number of decks.
 
 ## Scoring is the same everywhere
 

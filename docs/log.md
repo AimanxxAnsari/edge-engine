@@ -629,3 +629,32 @@ Checks:
 *Found while trying it:* the eval bar filled with the white piece colour, which read wrongly when playing Black (now the accent colour); coordinates were hard to read on dark squares in the dark theme (now the opposite square colour); mate drills with Black to move were shown from White's side (now flipped).
 
 *Not checked in a browser:* the promotion picker (the server side, all four promotions, is tested); browsers other than Chrome.
+
+---
+
+## 2026-11-29 - Phase 9d: the blackjack page
+
+**[DESIGN] 9d, blackjack in the browser.**
+- **Table:** a felt panel with the dealer's cards (the hole card face down until it is turned over), your hand or split hands with their totals, bets and flags (doubled, surrendered, split), the active hand outlined, the rules, net units and cards left in the shoe.
+- **Cards** show ranks only. The engine has no suits, so drawing them would invent information.
+- **The last hand** stays on screen card by card with its results, because counting players need to see every card.
+- **Count mode:** after you answer the running count, true count and bet for a hand, a line shows those revealed values while you play it.
+- **Training wheels:** a basic strategy chart for the table's rules, coloured by action, with your hand's cell outlined. It folds away (closed at first) so the question stays near the top.
+- **Drill mode:** the cards to count, drawn as cards.
+- **Keyboard:** decisions with a short list of choices get one-letter keys where the game defines them (blackjack: h, s, d, p, r; insurance: t, d), shown on the buttons. Long lists such as chess moves get none.
+- **`Blackjack.visual(state)`**, and two new state fields: `wheels` (read from the session config) and `prev_table` (the last finished hand, written when a hand ends).
+
+**[DECISION] D-051: the live count is never sent.** The running count after the cards on the table is the next hand's first question. The page only shows counts already revealed for the current hand, built from the reveals it has received.
+
+**[DECISION] D-052: the strategy chart comes with training wheels only.** The chart is static for a set of rules, so showing it in scored play would give most decisions away. Without wheels the reveal after each decision already names the chart's play.
+
+**[WORK] 9d built.** `Blackjack.visual` and `_chart_view`, the `_hand_view` helper, `prev_table` and `wheels` in the state; blackjack added to the web games; `question_view` gained `keys`; `app.js` gained playing cards, the table, the last hand, the count line, the chart and keyboard shortcuts. 398 tests pass with `--runslow` (7 new); ruff clean.
+
+Checks:
+- **Same play:** a four-hand session through the pool and through `Session` with the same answers gives the same points and net result.
+- **Visual:** the hole card is hidden while play goes on; the last hand is shown in full; in count mode no count appears anywhere in the visual over twelve answers; with wheels the outlined chart cell is the same play the explanation names; drills send exactly the cards in the question; shortcuts exist for blackjack decisions and not for chess moves or dice.
+- **In a real browser** (headless Chrome, not in CI): three strategy hands answered with buttons and with the keyboard, a wheels session with the chart, a count-mode hand with the count line, the drill; light and dark; phone width with no sideways scrolling (the chart scrolls inside its own box); no console errors.
+
+*Found while trying it:* the chart, about forty rows, pushed the question far down the page; it now folds away and remembers being opened.
+
+*Not checked in a browser:* split hands and insurance taken (both are covered by the engine's own tests and the visual's data); browsers other than Chrome.
