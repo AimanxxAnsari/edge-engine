@@ -562,3 +562,41 @@ The equivalence checks:
 **[DECISION] D-043: the web app can also be hosted on AWS, for the owner's use only.** Pages on S3 behind CloudFront, the Python server (`edge-engine serve`) on EC2, access restricted to the owner. It is built and tested locally first; deployment is a later milestone, written as scripts in the repo with no keys or account details in it, and nothing is created in the AWS account without the owner's approval. This replaces "local only" in D-040; the terminal games are unaffected. No API key is needed on the server, because the tutor is terminal-only (D-042).
 
 **[DECISION] D-044: nothing paid; D-043 withdrawn.** The owner does not want to pay for hosting, so the AWS plan is dropped the same day it was made. The web app runs locally (`edge-engine serve` on `127.0.0.1`). A free GitHub Pages version may be tried later; since GitHub Pages serves static files only, that version would run the engines in the browser with Pyodide (Python and numpy compiled to WebAssembly), with history in browser storage. To keep that open, the front end will talk to the engine through one small adapter with two possible implementations: the local server (built first) and Pyodide (only if the GitHub Pages test happens).
+
+---
+
+## 2026-11-29 - Phase 9b: the local server and the page shell
+
+**[DESIGN] 9b, a server over `Session` and one game end to end.**
+- **`edge-engine serve`** runs a small server on `127.0.0.1` (port 8765 by default) and opens the browser. It holds live `Session`s in memory, keyed by a random id, and logs to the same history file as the terminal (`<game>` and `<game>:wheels`). `--no-log` and `--no-open` work as expected.
+- **Split in two.** `SessionPool` (start, get, answer, check, quit) holds the logic and knows nothing about HTTP, so it is tested directly. The request handler only turns requests into pool calls and results into JSON.
+- **The view.** `web/views.py` turns a session into plain JSON: the screen, the picture data, the waiting question (never its truth), the training-wheels aid, the running score and, once the game is over, the result. Answers and truths are formatted by the terminal's own functions, so both front ends say the same thing.
+- **Answers are typed text,** parsed on the server by the terminal's `parse_answer`, so `1/4`, `25%` and `0.25` work in both places and a bad answer comes back as a plain message without changing anything.
+- **Endpoints:** `GET /api/games`; `POST /api/sessions` (game, seed, wheels, options); `GET /api/sessions/<id>`; `POST /api/sessions/<id>/answer` (text, seconds); `POST /api/sessions/<id>/check` (training wheels: what an answer would score, logging nothing); `POST /api/sessions/<id>/quit`.
+- **A new optional hook, `visual(state)`,** gives the page the data it draws (dice, cards, boards). The default is empty, so no game has to change. It must never contain what the player is about to be asked.
+- **The page** is React, written with htm (JSX-like tagged templates that need no compiler). Its one `api()` function is the engine adapter from D-044: a Pyodide version would replace only that function.
+- **Dice is the first page:** two SVG dice with the last roll, the round and target, and the 36-outcome grid with the target region shaded. A question card per kind (buttons for decisions, a slider for forecasts, a timer for speed questions), the training-wheels panel with "keep it" or "try another", the reveal panel and the session summary.
+
+**[DECISION] D-045: React from a CDN, no build step.** Chosen by the user on 29 Nov 2026 over plain JavaScript and over React with a Vite build. React 18.3.1 (the last line with browser-ready UMD files), ReactDOM 18.3.1 and htm 3.1.1 load from unpkg.com, pinned to exact versions with subresource-integrity hashes, so a changed file is refused by the browser. The cost: the page needs an internet connection when it loads; without one it says so and points to the terminal games.
+
+**[DECISION] D-046: the server uses the Python standard library only, single-threaded.** Chosen by the user on 29 Nov 2026 over FastAPI. No new dependencies, and with one player a single thread is enough; it also means the SQLite file and the sessions are never touched by two requests at once. Protections, because a local server can still be reached by other websites through the browser:
+- it binds to `127.0.0.1` only, with no option to widen it;
+- it refuses any request whose `Host` is not `127.0.0.1` or `localhost` (blocks DNS rebinding);
+- every POST must be `application/json`, which another site cannot send without a CORS preflight that this server never approves (blocks cross-site form posts);
+- a strict Content-Security-Policy, request bodies capped at 64 KB, `seconds` checked to be between 0 and a day, and at most 20 live sessions (the oldest is closed and its log entry ended);
+- static files come from a fixed list, never from a path in the request.
+
+**[DECISION] D-047: a page shows nothing the player is about to be asked.** The dice grid gives the count away, so it appears only after the count question is answered, or straight away with training wheels on. The `visual` hook carries only what the terminal screen already shows.
+
+**[WORK] 9b built.** `src/edge_engine/web/` (`server.py`, `views.py`, `static/index.html`, `app.js`, `style.css`), the `visual` hook in `core.py` and for the dice demo, `edge-engine serve` in the CLI, static files shipped as package data. `docs/phase-9-web.md`. 384 tests pass with `--runslow` (22 new in `tests/test_web.py`); ruff clean.
+
+Checks:
+- **Same play as the terminal:** the same seed and typed answers through the pool, and through the real HTTP server, give the same question order, revealed turns, points and result as `Session` directly.
+- **Logging:** sessions are logged as `dice` and `dice:wheels` and closed at the end; `check` logs nothing; a full pool closes its oldest session's log entry.
+- **Refusals:** other hosts (403), form posts (415), bad JSON, wrong field types, out-of-range seconds, bad answers and unknown routes (400 or 404), games without a page yet, a finished session; a game bug comes back as a 500 and the server keeps going.
+- **Pages:** served with the security headers, scripts pinned with integrity hashes, no path tricks.
+- **In a real browser** (headless Chrome driven over the DevTools protocol, not part of CI): a full three-round game and a training-wheels game, in light and dark themes and at phone width (390 px, no sideways scrolling). A bad answer shows "not a number", the grid appears after the count, the forecast is revealed after the roll, and the console has no errors other than that deliberate 400.
+
+*Found while trying it:* the browser asked for `/favicon.ico` and got a 404 (the page now declares an empty icon); "0 of 0 rolls hit their target" before the first roll (now hidden until there is a roll).
+
+*Not checked:* browsers other than Chrome; the page with no internet connection (it should show the offline message; the check is simple but untested).
