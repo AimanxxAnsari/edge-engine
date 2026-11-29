@@ -82,6 +82,17 @@ class DiceDemo(GameModule):
             f"Target: a sum of at least {state.k}."
         )
 
+    def visual(self, state: DiceState) -> dict[str, Any]:
+        # No counts or probabilities here: those are the questions.
+        roll = list(state.last_roll) if state.last_roll is not None else None
+        return {
+            "round": state.round,
+            "rounds": state.rounds,
+            "target": state.k,
+            "last_roll": roll,
+            "hits": state.hits,
+        }
+
     def questions(self, state: DiceState) -> list[Question]:
         r, k = state.round, state.k
         params = {"k": k}

@@ -108,6 +108,14 @@ class GameModule(ABC):
         """Training wheels: game-specific feedback on an answer before it counts. Optional."""
         return ""
 
+    def visual(self, state: Any) -> Mapping[str, Any]:
+        """Web app: plain data the game's page draws (dice, cards, boards). Optional.
+
+        Must not contain anything the player is about to be asked, because the page
+        shows it before the answer.
+        """
+        return {}
+
     def load_history(self, stats: list[CategoryStats]) -> None:
         """Receives this module's logged per-category stats before a session."""
         return None
