@@ -192,6 +192,24 @@ Status (23 Nov 2026): **done** (8a: branch `phase-8-training-wheels`; 8b: branch
 
 ---
 
+## Phase 9 - Web app (added 23 Nov 2026)
+
+A local web front end beside the terminal games (D-040, D-042, D-044): `edge-engine serve` on `127.0.0.1`, the same engines and history file, real visuals game by game, the tutor stays in the terminal. Milestones: 9a resumable `Session`; 9b server and page shell with the dice demo; then one game page per milestone (chess, blackjack, backgammon, poker, market making, coin flip and mental maths), a history page, and an optional GitHub Pages test.
+
+**Done when:** every game has its own page; the web app plays exactly like `Session` for the same seed and answers (tested); nothing the player is about to be asked is shown early; the server only answers localhost.
+
+Status (29 Nov 2026): 9a done (PR #13); 9b done (branch `phase-9b-web-shell`).
+- [x] Design entry in docs/log.md (9a, 9b)
+- [x] Server, views and tests (9b)
+- [x] Dice page
+- [ ] A page for every other game (9c onwards)
+- [x] docs/ explainer (`docs/phase-9-web.md`)
+- [x] Pushed (local-brain check passed)
+- [x] Teaching PDF in local-brain/pdfs/ (9b)
+- [x] Work-log entry in docs/log.md (9b)
+
+---
+
 ## Phase checklist template
 
 - [ ] Design entry in docs/log.md

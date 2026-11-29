@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edge Engine</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+  <!-- Pinned versions with integrity hashes (D-045). No build step. -->
+  <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"
+          integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"
+          crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"
+          integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"
+          crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js"
+          integrity="sha384-toVdrLSMaw7Y55MowcKqkmFL/Ek6Sky62NOk0b5sDDZBu2wcoPyyQUt9unDVjXhL"
+          crossorigin="anonymous"></script>
+</head>
+<body>
+  <div id="root">
+    <noscript>The web app needs JavaScript. The terminal games work without it.</noscript>
+  </div>
+  <p id="offline" class="offline" hidden>
+    Could not load React from unpkg.com. The web app needs an internet connection the first
+    time a page loads; the terminal games (<code>edge-engine play</code>) work offline.
+  </p>
+  <script src="/static/app.js"></script>
+</body>
+</html>
