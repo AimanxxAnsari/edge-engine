@@ -12,6 +12,7 @@ from edge_engine.cli import build_parser
 from edge_engine.core import Kind
 from edge_engine.loop import Session
 from edge_engine.modules import get_module
+from edge_engine.modules.backgammon import shots as bg_shots
 from edge_engine.storage import Store
 from edge_engine.terminal import format_truth, parse_answer
 from edge_engine.web import server as web
@@ -195,7 +196,12 @@ def call(port, method, path, body=None, headers=None, raw=None):
 
 def test_http_plays_a_whole_game(live):
     status, games, _ = call(live, "GET", "/api/games")
-    assert status == 200 and [g["name"] for g in games["games"]] == ["dice", "chess", "blackjack"]
+    assert status == 200 and [g["name"] for g in games["games"]] == [
+        "dice",
+        "chess",
+        "blackjack",
+        "backgammon",
+    ]
     status, view, _ = call(
         live, "POST", "/api/sessions", {"game": "dice", "seed": 4, "options": {"rounds": 2}}
     )
@@ -503,3 +509,130 @@ def test_blackjack_plays_the_same_through_the_pool_and_session():
         turns = direct.answer(parse_answer(q, text), 1.0)
         assert [t["score"]["points"] for t in view["revealed"]] == [t.score.points for t in turns]
     assert direct.done and view["result"]["result"] == direct.finish().result
+
+
+# --- backgammon page (9e) -------------------------------------------------------------------
+
+
+def bg_session(seed=3, wheels=False, **config):
+    return Session(get_module("backgammon"), seed=seed, config=config, wheels=wheels)
+
+
+def bg_until_play(s):
+    """Answer the pip questions until a checker play is waiting."""
+    while not s.done and s.question.category != "checker-play":
+        s.answer(0.0 if s.question.kind is Kind.POINT else s.question.choices[0], 1.0)
+
+
+def apply_like_the_page(board, key):
+    """The page's applyMove, in Python: 25 is the bar, 0 is off, a lone enemy is hit."""
+    move = key.split(":")[0]
+    src, dst = (int(x) for x in move.split("/"))
+    points = list(board["points"])
+    bar, opp_bar, off = board["bar"], board["opp_bar"], board["off"]
+    if src == 25:
+        bar -= 1
+    else:
+        points[src - 1] -= 1
+    if dst == 0:
+        off += 1
+    elif points[dst - 1] == -1:
+        points[dst - 1], opp_bar = 1, opp_bar + 1
+    else:
+        points[dst - 1] += 1
+    return {"points": points, "bar": bar, "opp_bar": opp_bar, "off": off}
+
+
+def tree_paths(node, path=()):
+    if not node["next"]:
+        yield path, node["play"]
+    for key, child in node["next"].items():
+        yield from tree_paths(child, path + (key,))
+
+
+def test_backgammon_tree_reaches_every_play_and_the_page_moves_land_on_it():
+    checked = 0
+    for seed in range(6):
+        s = bg_session(seed=seed)
+        for _ in range(4):
+            bg_until_play(s)
+            if s.done:
+                break
+            v = s.module.visual(s.state)
+            plays = {str(p): p for p in s.state.plays}
+            paths = list(tree_paths(v["tree"]))
+            assert {name for _, name in paths} == set(plays)
+            assert len({len(p) for p, _ in paths}) == 1  # every path uses the same dice
+            for path, name in paths:
+                board = {k: v[k] for k in ("points", "bar", "opp_bar", "off")}
+                for key in path:
+                    board = apply_like_the_page(board, key)
+                after = plays[name].after
+                assert board["points"] == list(after.points)
+                assert (board["bar"], board["opp_bar"], board["off"]) == (
+                    after.bar,
+                    after.opp_bar,
+                    after.off,
+                )
+            checked += len(paths)
+            s.answer(s.question.choices[0], 1.0)
+    assert checked > 50
+
+
+def test_backgammon_sends_pips_and_shots_only_with_wheels():
+    s = bg_session(mode="shots")
+    v = s.module.visual(s.state)
+    assert v["pips"] is None and v["shots"] is None and v["focus"] == s.state.spot.blot
+    w = bg_session(mode="shots", wheels=True)
+    v = w.module.visual(w.state)
+    pos = w.state.spot.pos
+    assert v["pips"] == {"you": pos.pips(), "bot": pos.opp_pips()}
+    assert v["shots"][str(w.state.spot.blot)] == bg_shots.shots(pos, w.state.spot.blot)
+
+
+def test_backgammon_shot_question_focuses_the_blot_after_your_play():
+    for seed in range(30):
+        s = bg_session(seed=seed)
+        for _ in range(12):
+            if s.done:
+                break
+            q = s.question
+            if q.category == "shots":
+                v = s.module.visual(s.state)
+                assert v["stage"] == "shot" and v["focus"] == q.params["point"]
+                assert "tree" not in v and v["shots"] is None
+                return
+            s.answer(0.0 if q.kind is Kind.POINT else q.choices[0], 1.0)
+    pytest.fail("no shot question in 30 seeds")
+
+
+def test_backgammon_cube_spots_show_the_bearoff_and_the_race():
+    s = bg_session(mode="cube", spots=2)
+    v = s.module.visual(s.state)
+    sp = s.state.spot
+    assert v["kind"] == "bearoff"
+    assert v["points"][:6] == list(sp.mine)
+    assert [-n for n in v["points"][18:][::-1]] == list(sp.theirs)
+    assert v["off"] == 15 - sum(sp.mine) and v["opp_off"] == 15 - sum(sp.theirs)
+    while s.state.round_no == 0:
+        q = s.question
+        s.answer(0.0 if q.kind is Kind.POINT else q.choices[0], 1.0)
+    v = s.module.visual(s.state)
+    assert v["kind"] == "race" and v["leader"] == s.state.spot.leader
+
+
+def test_backgammon_plays_the_same_through_the_pool_and_session():
+    pool = SessionPool(None)
+    view = pool.start("backgammon", seed=5)
+    direct = Session(get_module("backgammon"), seed=5, config={})
+    for _ in range(10):
+        if view["done"]:
+            break
+        q = direct.question
+        text = "0" if q.kind is Kind.POINT else q.choices[-1]
+        view = pool.answer(view["id"], text, 1.0)
+        turns = direct.answer(parse_answer(q, text), 1.0)
+        assert [t["score"]["points"] for t in view["revealed"]] == [t.score.points for t in turns]
+        assert view["visual"].get("points") == (
+            list(direct.state.pos.points) if direct.state.stage in ("move", "shot") else None
+        )
