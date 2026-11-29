@@ -198,15 +198,16 @@ A local web front end beside the terminal games (D-040, D-042, D-044): `edge-eng
 
 **Done when:** every game has its own page; the web app plays exactly like `Session` for the same seed and answers (tested); nothing the player is about to be asked is shown early; the server only answers localhost.
 
-Status (29 Nov 2026): 9a done (PR #13); 9b done (branch `phase-9b-web-shell`).
+Status (29 Nov 2026): 9a done (PR #13); 9b done (PR #14); 9c chess done (branch `phase-9c-chess`).
 - [x] Design entry in docs/log.md (9a, 9b)
 - [x] Server, views and tests (9b)
 - [x] Dice page
+- [x] Chess page (9c)
 - [ ] A page for every other game (9c onwards)
 - [x] docs/ explainer (`docs/phase-9-web.md`)
 - [x] Pushed (local-brain check passed)
-- [x] Teaching PDF in local-brain/pdfs/ (9b)
-- [x] Work-log entry in docs/log.md (9b)
+- [x] Teaching PDF in local-brain/pdfs/ (9b, 9c)
+- [x] Work-log entry in docs/log.md (9b, 9c)
 
 ---
 

@@ -600,3 +600,32 @@ Checks:
 *Found while trying it:* the browser asked for `/favicon.ico` and got a 404 (the page now declares an empty icon); "0 of 0 rolls hit their target" before the first roll (now hidden until there is a roll).
 
 *Not checked:* browsers other than Chrome; the page with no internet connection (it should show the offline message; the check is simple but untested).
+
+---
+
+## 2026-11-29 - Phase 9c: the chess page
+
+**[DESIGN] 9c, chess in the browser.**
+- **Board:** an SVG board with the pieces drawn as Unicode chess glyphs, coloured by CSS. Last move and check are shaded; it flips when you play Black. Coordinates sit on the edge squares in the opposite square colour, so they read in both themes.
+- **Moving:** click a piece to see its legal destinations (dots, or rings on captures), then click one. A promotion opens a small picker. The move is sent as its SAN through the same question card as every other answer, so training wheels ("keep it" or "try another") and the typed fallback (`Nf3` or `g1f3`) work unchanged.
+- **Around the board:** the engine's last moves, the move list, an eval bar, and a review graph of win% for you after each of your moves against the best move, with mistakes and blunders marked.
+- **Drills:** board vision drills outline the piece being asked about and answer in the text box; mate-in-one drills are answered on the board and face the side to move.
+- **Game page settings:** the picker now shows each game's own options (dice: rounds; chess: mode, colour, engine depth).
+- **`Chess.visual(state)`** returns the pieces by square, the side to move, the last move, the checked king, whether to flip, and, for play, the move list, the log and the review rows.
+
+**[DECISION] D-048: the page only gets what is already public.** Legal moves are sent only when the question is "your move" (play and mate drills). Board vision drills ask how many moves a piece has, so there they are never sent. The eval bar shows win% after *your last move*: that number was already revealed in the review, so the bar costs no extra search and hints nothing about the position you are about to move in.
+
+**[DECISION] D-049: no best-move arrow.** The roadmap planned one after each reveal. By the time a move is revealed the engine has replied and the board has moved on, so an arrow would point into the wrong position. The reveal names the best move and the top three, and the review graph shows how much each move cost.
+
+**[DECISION] D-050: pieces are Unicode glyphs, not a drawn set.** Allowed by the roadmap and free of any piece-set licence. Solid glyphs are used for both sides and coloured white or black with an outline, and U+FE0E asks the browser for text rather than emoji. The look depends a little on the system's symbol font.
+
+**[WORK] 9c built.** `Chess.visual` with `_board_view` and `_moves_view`; chess added to the server's web games; `app.js` gained the board, eval bar, review graph, move list, per-game settings and answers made on the picture; chess styles in light and dark. 391 tests pass with `--runslow` (7 new); ruff clean.
+
+Checks:
+- **Same play:** three moves through the pool and through `Session` with the same seed give the same reveals and move list; UCI (`g1f3`) is accepted over HTTP as well as SAN.
+- **Visual:** the move list equals the question's choices; all four promotions are offered; the checked king is marked; playing Black flips the board and shows the engine's opening move; the review only lists moves already made; drills never send moves for the counting questions, and mate drills face the side to move.
+- **In a real browser** (headless Chrome over the DevTools protocol, not in CI): a game as White played by clicking (piece selection shows the two pawn moves, the move list, eval bar and graph update), a typed bad move refused, stopping shows the summary with the PGN; a game as Black on a flipped board; drills with training wheels through to a mate-in-one; light and dark themes; phone width with no sideways scrolling.
+
+*Found while trying it:* the eval bar filled with the white piece colour, which read wrongly when playing Black (now the accent colour); coordinates were hard to read on dark squares in the dark theme (now the opposite square colour); mate drills with Black to move were shown from White's side (now flipped).
+
+*Not checked in a browser:* the promotion picker (the server side, all four promotions, is tested); browsers other than Chrome.
