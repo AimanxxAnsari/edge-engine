@@ -14,7 +14,7 @@ from ...rng import Rng
 from ...scoring import Score
 from . import equity as eq
 from .cfr import CFRPlus, Tree
-from .evaluator import describe, evaluate, names
+from .evaluator import describe, evaluate, name, names
 from .games import RANK_NAMES, Kuhn, Leduc
 
 MODES = ("kuhn", "leduc", "spots")
@@ -93,6 +93,9 @@ class PokerState:
     ev_lost: float = 0.0
     spot: Spot | None = None
     done: bool = False
+    # web page
+    prev_table: dict[str, Any] | None = None  # the last finished hand, both cards shown
+    last_decision: dict[str, Any] | None = None  # your last decision, as revealed
 
 
 class Poker(GameModule):
@@ -167,6 +170,15 @@ class Poker(GameModule):
         s.prev_log.append(
             f"  You {'win' if mine > 0 else 'lose' if mine < 0 else 'split'} {abs(mine):g}."
         )
+        public = "/" in self._norm(s)
+        s.prev_table = {
+            "hand_no": s.hand_no + 1,
+            "you": RANK_NAMES[s.deal[s.hero]],
+            "bot": RANK_NAMES[s.deal[1 - s.hero]],
+            "public": RANK_NAMES[s.deal[2]] if s.mode == "leduc" and public else None,
+            "log": list(s.log),
+            "result": mine,
+        }
         s.hand_no += 1
         if s.hand_no >= s.hands:
             s.done = True
@@ -306,6 +318,7 @@ class Poker(GameModule):
         if action != "next" or self.is_terminal(s):
             raise ValueError(f"illegal action {action!r}")
         if s.mode == "spots":
+            s.asked = 0  # answers so far in this spot (the page reveals outs, then equity)
             s.hand_no += 1
             if s.hand_no >= s.hands:
                 s.done = True
@@ -428,9 +441,92 @@ class Poker(GameModule):
             s.right += bool(score.correct)
             if q.category.endswith("-decision"):
                 s.pending = q.params["codes"][answer]
+                s.last_decision = self._decision_view(s, answer)
         elif score.correct:
             s.right += 1
         return s
+
+    # --- the web page --------------------------------------------------------------
+
+    def _norm(self, s: PokerState) -> str:
+        return self.rules._norm(s.history) if s.mode == "leduc" else s.history
+
+    def _paid(self, s: PokerState) -> list[int]:
+        """Chips each seat has put in: Kuhn is an ante of 1 plus 1 per bet or call."""
+        if s.mode == "leduc":
+            return list(self.rules.contributions(self._norm(s)))
+        paid = [1, 1]
+        for i, a in enumerate(s.history):
+            paid[i % 2] += a == "b"
+        return paid
+
+    def _decision_view(self, s: PokerState, answer: str) -> dict[str, Any]:
+        """Your decision as the explanation reveals it: EVs against this bot and the
+        equilibrium mix at this spot."""
+        q_values = self._q_values(s)
+        _, eq_strategy = solved(s.mode)
+        i = self._infoset(s, s.hero)
+        acts = self._actions(s)
+        return {
+            "situation": self._show_cards(s),
+            "history": [line.removesuffix(".") for line in s.log],
+            "chosen": answer,
+            "actions": [
+                {
+                    "name": action_name(s.mode, s.history, a),
+                    "ev": q_values[action_name(s.mode, s.history, a)],
+                    "mix": float(eq_strategy[i, k]),
+                }
+                for k, a in enumerate(acts)
+            ],
+        }
+
+    def visual(self, s: PokerState) -> dict[str, Any]:
+        """The table. The bot's card stays hidden until the hand is over, Leduc's public
+        card appears only in the second round, and in the spots the outs and the equity
+        are sent only once you have answered them."""
+        if s.mode == "spots":
+            sp = s.spot
+            out: dict[str, Any] = {
+                "mode": "spots",
+                "spot": s.hand_no,
+                "spots": s.hands,
+                "done": s.done,
+                "you": [name(c) for c in sp.hero],
+                "villain": [name(c) for c in sp.villain],
+                "board": [name(c) for c in sp.board],
+                "pot": sp.pot,
+                "bet": sp.bet,
+                "outs": None,
+                "equity": None,
+            }
+            if s.asked >= 1:  # the outs question has been answered
+                out["outs"] = [name(c) for c in sorted(eq.outs(sp.hero, sp.villain, sp.board))]
+            if s.asked >= 2:  # and the equity question
+                out["equity"] = self._spot_equity(s)
+            return out
+        out = {
+            "mode": s.mode,
+            "hand": s.hand_no,
+            "hands": s.hands,
+            "net": s.net,
+            "bot": s.bot,
+            "done": s.done,
+            "previous": s.prev_table,
+            "last_decision": s.last_decision,
+        }
+        if not s.done:
+            paid = self._paid(s)
+            public = s.mode == "leduc" and "/" in self._norm(s)
+            out.update(
+                seat="first" if s.hero == 0 else "second",
+                you=RANK_NAMES[s.deal[s.hero]],
+                public=RANK_NAMES[s.deal[2]] if public else None,
+                pot=sum(paid),
+                paid={"you": paid[s.hero], "bot": paid[1 - s.hero]},
+                log=list(s.log),
+            )
+        return out
 
     # --- text ----------------------------------------------------------------------
 

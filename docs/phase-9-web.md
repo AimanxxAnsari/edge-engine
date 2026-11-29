@@ -10,7 +10,7 @@ edge-engine serve --no-log   # play without saving answers
 ```
 
 Games get a page one at a time, each with its own visuals. So far: the dice demo, chess,
-blackjack and backgammon. Every game still plays in the terminal (`edge-engine play <game>`).
+blackjack, backgammon and poker. Every game still plays in the terminal (`edge-engine play <game>`).
 
 ## How a game moves
 
@@ -103,6 +103,31 @@ ordered pairs that add up to $`d`$, plus any double whose three or four steps ma
 6 away. Further away only combinations count, and blocked points cut them.
 
 Settings: play, shots or cube drills, the bot, and the number of games.
+
+## Poker
+
+In Kuhn and Leduc your card is face up and the bot's is face down until the hand ends;
+Leduc's public card appears when the second round starts. Decisions are buttons with keys
+(`k` check, `b` bet, `c` call, `f` fold, `r` raise).
+
+After each decision the page shows, for every action, how often the equilibrium strategy
+takes it at that spot and what it is worth against the bot you are playing. Against the
+equilibrium bot two actions are often worth exactly the same: that is the point of a mixed
+strategy, since the mix is what makes the opponent's choices indifferent. In Kuhn, for
+example, the first player with a J expects about $`-1`$ chip whether it checks or bets.
+
+In the Hold'em spots you see both hands and the board. Your outs, and then your equity,
+are drawn once you have answered them. Pot odds, the call and the MDF are explained in the
+reveal:
+
+```math
+\text{pot odds} = \frac{b}{P + 2b}, \qquad \text{MDF} = \frac{P}{P + b}
+```
+
+for a bet $`b`$ into a pot $`P`$.
+
+Settings: Kuhn, Leduc or spots, the bot (equilibrium, calling station or maniac) and the
+number of hands.
 
 ## Scoring is the same everywhere
 

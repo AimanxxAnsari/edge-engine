@@ -302,6 +302,27 @@ kbd {
 .race-bar { height: 18px; background: var(--line); border-radius: 4px; overflow: hidden; }
 .race-fill { height: 100%; background: var(--accent); }
 
+/* poker */
+.card.red .card-corner, .card.red .card-centre { fill: #b3241b; }
+.card .card-centre { font-family: system-ui, "Segoe UI Symbol", sans-serif; }
+.pk-row { display: flex; gap: 18px; align-items: flex-end; flex-wrap: wrap; margin: 10px 0; }
+.pk-seat { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.pk-pot { align-self: center; font-size: 1.1rem; }
+.pk-empty { width: 64px; height: 90px; border: 2px dashed rgba(255, 255, 255, 0.4); border-radius: 7px;
+  font-size: 0.7rem; display: flex; align-items: center; text-align: center; padding: 4px; }
+.pk-outs { margin-top: 8px; }
+.pk-bar-row { display: grid; grid-template-columns: 7rem 1fr 4.5rem 6rem; gap: 10px; align-items: center; margin: 6px 0; }
+.felt .pk-bar-row { grid-template-columns: 7rem 1fr 4.5rem; }
+.pk-bar-row.chosen span:first-child { font-weight: 700; }
+.pk-bar { height: 16px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.pk-fill { height: 100%; background: var(--accent); }
+.pk-num { font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 520px) {
+  .pk-bar-row { grid-template-columns: 4.5rem 1fr 3.5rem; }
+  .pk-bar-row .pk-num:last-child { grid-column: 1 / -1; text-align: left; }
+  .felt .pk-bar-row .pk-num:last-child { grid-column: auto; text-align: right; }
+}
+
 .offline { max-width: 860px; margin: 24px auto; padding: 0 16px; color: var(--bad); }
 
 @media (max-width: 520px) {
