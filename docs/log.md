@@ -712,3 +712,23 @@ Checks:
 - **In a real browser** (headless Chrome, not in CI): Kuhn and Leduc hands with buttons and keys, the bars and the last hand, a spot through the outs and equity; light and dark; phone width with no sideways scrolling; no console errors.
 
 *Found while trying it:* on a phone the mix label ("78% mix") wrapped onto two lines; it is now just the percentage, with the legend explaining it.
+
+---
+
+## 2026-11-29 - Web app: one file per game
+
+`static/app.js` had grown to 1,082 lines with five games in it, and market making (9g) would add a few hundred more. It is now split into ES modules, still with no build step: the browser loads them itself.
+
+| File | Holds |
+|---|---|
+| `core.js` | the React handles, `api` (the engine adapter, D-044), small formatters, and `ready` (false when the CDN scripts did not load) |
+| `cards.js` | the playing card, used by blackjack and poker |
+| `dice.js`, `chess.js`, `blackjack.js`, `backgammon.js`, `poker.js` | each game's picture; the default export is the game's `GAMES` entry |
+| `app.js` | the shell: questions, reveals, the picker, the play screen |
+
+**[DECISION] D-056: browser ES modules, one per game, no bundler.** `index.html` loads `app.js` with `type="module"` and the browser fetches the rest through `import`. React stays a pinned global from unpkg (D-045). The server's file whitelist is now built once at start-up from the `.js` and `.css` files shipped in `static/`, so a new game module needs no server change; nothing outside that folder is ever served. Rejected: a bundler (adds a build step the project has avoided so far), and plain scripts sharing a global object (works, but the dependencies between files would be invisible).
+
+**[WORK] Split done.** The code was moved, not rewritten: the files are the old sections with imports and exports added. One cross-game dependency turned up (backgammon draws its dice with the dice page's `Die`), now an explicit import. A new test follows every `import` from `app.js` and checks each file is served as JavaScript; `/static/index.html` is checked to stay unreachable. 410 tests pass with `--runslow`; ruff clean.
+
+Checks in a real browser (headless Chrome, not in CI): every game played through its driver script with no script errors, light and dark, phone width; with unpkg.com blocked the offline note still appears.
+

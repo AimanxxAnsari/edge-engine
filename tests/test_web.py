@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import threading
 
 import pytest
@@ -230,6 +231,7 @@ def test_http_serves_the_pages_with_security_headers(live):
     assert res.getheader("X-Content-Type-Options") == "nosniff"
     for path in ("/static/app.js", "/static/style.css"):
         assert call(live, "GET", path)[0] == 200
+    assert call(live, "GET", "/static/index.html")[0] == 404
     assert call(live, "GET", "/static/../server.py")[0] == 404
 
 
@@ -734,3 +736,18 @@ def test_poker_plays_the_same_through_the_pool_and_session():
         turns = direct.answer(text, 1.0)
         assert [t["score"]["points"] for t in view["revealed"]] == [t.score.points for t in turns]
     assert view["result"]["result"] == direct.finish().result
+
+
+def test_every_module_the_page_imports_is_served(live):
+    # app.js loads the games as ES modules; a missing file would only fail in the browser.
+    seen, todo = set(), ["app.js"]
+    while todo:
+        name = todo.pop()
+        status, body, res = call(live, "GET", f"/static/{name}")
+        assert status == 200, name
+        assert res.getheader("Content-Type").startswith("text/javascript")
+        seen.add(name)
+        for dep in re.findall(r'^import .* from "\./([\w-]+\.js)";$', body.decode(), re.M):
+            if dep not in seen:
+                todo.append(dep)
+    assert {f"{g}.js" for g in web.WEB_GAMES} | {"core.js", "cards.js"} <= seen

@@ -174,6 +174,10 @@ internet connection when the page loads; the terminal games don't.
 
 1. Give the module a `visual(state)` that returns plain data for drawing, and nothing the
    player is about to be asked.
-2. Add a component to `VISUALS` in `static/app.js`.
-3. Add the game's name to `WEB_GAMES` in `web/server.py`.
-4. Test the view, and play it through the server with scripted answers against `Session`.
+2. Write `static/<game>.js`: an ES module whose default export is the game's entry
+   (`Visual`, `screen`, `boardAnswers`, `options`). Shared pieces come from `core.js`
+   (React handles, the server call) and `cards.js` (playing cards).
+3. Import it in `static/app.js` and add it to `GAMES`.
+4. Add the game's name to `WEB_GAMES` in `web/server.py`. The server serves every `.js`
+   and `.css` file in `static/`, so there is no file list to update.
+5. Test the view, and play it through the server with scripted answers against `Session`.
