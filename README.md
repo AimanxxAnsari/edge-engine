@@ -176,7 +176,7 @@ edge-engine play backgammon              # a game of backgammon (mode=shots, mod
 edge-engine play chess                   # play the chess engine (mode=drills)
 edge-engine play dice --seed 7           # play; the same seed replays the same session
 edge-engine stats                        # per-category results, slowest first
-edge-engine serve                        # web app on 127.0.0.1 (dice, chess, blackjack, backgammon so far)
+edge-engine serve                        # web app on 127.0.0.1 (dice, chess, blackjack, backgammon, poker so far)
 pytest                                   # run the tests (--runslow for the long ones)
 ```
 
@@ -214,7 +214,7 @@ A browser version with real visuals is being built beside the terminal games. It
 edge-engine serve        # opens http://127.0.0.1:8765/
 ```
 
-Playable in the browser now: the dice demo (two dice, the 36-outcome grid, a card for each question), chess (a board you click to move, an eval bar, a review graph of win% after each of your moves, and the drills), blackjack (a table with the hole card face down, the last hand in full, keyboard shortcuts, the count in count mode and a strategy chart with training wheels) and backgammon (a board where you click each checker move, in any order, plus the shots, bear-off and race drills). The other games get their own pages one at a time (poker tables, the Kelly bankroll and fan charts, a market-making order ladder). The page loads React from a CDN, so it needs an internet connection when it opens. How it works and why it is safe to run: [docs/phase-9-web.md](docs/phase-9-web.md).
+Playable in the browser now: the dice demo (two dice, the 36-outcome grid, a card for each question), chess (a board you click to move, an eval bar, a review graph of win% after each of your moves, and the drills), blackjack (a table with the hole card face down, the last hand in full, keyboard shortcuts, the count in count mode and a strategy chart with training wheels), backgammon (a board where you click each checker move, in any order, plus the shots, bear-off and race drills) and poker (Kuhn and Leduc tables with the equilibrium mix after each decision, and Hold'em spots with outs and equity). The other games get their own pages one at a time (the Kelly bankroll and fan charts, a market-making order ladder, mental maths). The page loads React from a CDN, so it needs an internet connection when it opens. How it works and why it is safe to run: [docs/phase-9-web.md](docs/phase-9-web.md).
 
 ## Project layout
 

@@ -686,3 +686,29 @@ Checks:
 *Found while trying it:* the dice did not show which ones were used while building a play; they now grey out.
 
 *Not checked in a browser:* entering from the bar and bearing off by clicking (both are in the tree test, which replays every path); browsers other than Chrome.
+
+---
+
+## 2026-11-29 - Phase 9f: the poker page
+
+**[DESIGN] 9f, poker in the browser.**
+- **Kuhn and Leduc table:** your card face up, the bot's face down, Leduc's public card once the second round starts, the pot and what each of you has put in, the actions so far, your seat and the bot's style. Decisions are buttons with keys (`k` check, `b` bet, `c` call, `f` fold, `r` raise).
+- **Your last decision:** a bar for each action showing how often the equilibrium strategy takes it at that spot, next to what each action is worth against this bot. Actions within the tie tolerance of the best are marked; when two are tied, the bars show the mix that makes the opponent indifferent.
+- **The last hand:** both cards (and Leduc's public card), the actions and the result.
+- **Hold'em spots:** your hand, the villain's (shown), the board and the bet, with suited cards. Your outs and an equity bar appear once you have answered those questions.
+- **Cards** now carry a suit when the engine has one (Hold'em `As`); blackjack and Kuhn cards stay rank only.
+- **`Poker.visual(state)`**, with two new state fields: `prev_table` (the finished hand, written in `_settle`) and `last_decision` (written in `observe`). In spots, `apply` now resets the answer count for each spot, so the page can release the outs and then the equity.
+
+**[DECISION] D-055: the page gets each answer only after it is revealed.** The bot's card is never sent during a hand. The last-decision bars use only the numbers the explanation already showed (EVs and the equilibrium mix). In spots, the outs are sent after the outs question and the equity after the equity question; the pot-odds, call and MDF answers are not drawn at all, because they are simple arithmetic on numbers the page has and the reveal explains them.
+
+**[WORK] 9f built.** `Poker.visual`, `_decision_view`, `_paid` (Kuhn: an ante of 1 plus 1 per bet or call; Leduc: the rules' own `contributions`), the state fields above; poker added to the web games; `app.js` gained the poker table, the decision bars, the last hand, the spot table and suited cards. Tests and ruff below.
+
+Checks:
+- **Hidden cards:** over fifteen answers in Kuhn and in Leduc the visual never holds the bot's card, and the pot always equals what the two seats put in; the Leduc public card is present exactly when the hand is in its second round.
+- **Kuhn pot:** `pb` puts in 1 and 2, `pbb` 2 and 2.
+- **Decision bars:** each action's EV and mix match the explanation's text to the printed precision, and the mix adds up to 1.
+- **Spots:** nothing before the outs answer, the outs after it, the equity after the next, and both cleared for the next spot.
+- **Same play:** a three-hand Leduc session through the pool and `Session` gives the same scores and result.
+- **In a real browser** (headless Chrome, not in CI): Kuhn and Leduc hands with buttons and keys, the bars and the last hand, a spot through the outs and equity; light and dark; phone width with no sideways scrolling; no console errors.
+
+*Found while trying it:* on a phone the mix label ("78% mix") wrapped onto two lines; it is now just the percentage, with the legend explaining it.
