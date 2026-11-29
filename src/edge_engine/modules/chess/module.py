@@ -10,7 +10,18 @@ from typing import Any
 from ...core import GameModule, Kind, Question
 from ...rng import Rng
 from ...scoring import Score
-from .board import BLACK, PIECE_LETTERS, WHITE, Board, square_name, to_pgn, uci
+from .board import (
+    BLACK,
+    PIECE_LETTERS,
+    WHITE,
+    Board,
+    move_from,
+    move_promo,
+    move_to,
+    square_name,
+    to_pgn,
+    uci,
+)
 from .engine import Engine, centipawns
 from .review import classify, move_accuracy, win_percent
 
@@ -45,6 +56,37 @@ def render(board: Board, flip: bool = False) -> str:
     side = "White" if board.side == WHITE else "Black"
     lines.append(f"{side} to move. (Upper case = White, lower case = Black.)")
     return "\n".join(lines)
+
+
+def _board_view(board: Board, flip: bool) -> dict[str, Any]:
+    """Pieces by square name ('e4': 'P' white, 'p' black), side to move, last move, check."""
+    pieces = {}
+    for r in range(8):
+        for f in range(8):
+            p = board.sq[r * 16 + f]
+            if p:
+                letter = PIECE_LETTERS[abs(p)]
+                pieces[square_name(r * 16 + f)] = letter if p > 0 else letter.lower()
+    last = None
+    if board.stack:
+        m = board.stack[-1][0]
+        last = {"from": square_name(move_from(m)), "to": square_name(move_to(m))}
+    check = square_name(board.kings[board.side]) if board.in_check() else None
+    side = "white" if board.side == WHITE else "black"
+    return {"pieces": pieces, "side": side, "flip": flip, "last_move": last, "check": check}
+
+
+def _moves_view(board: Board) -> list[dict[str, Any]]:
+    """Legal moves as squares plus the SAN the page sends back as the answer."""
+    return [
+        {
+            "from": square_name(move_from(m)),
+            "to": square_name(move_to(m)),
+            "san": board.san(m),
+            "promotion": "NBRQ"[move_promo(m) - 2] if move_promo(m) else None,
+        }
+        for m in board.legal_moves()
+    ]
 
 
 @dataclass
@@ -333,6 +375,45 @@ class Chess(GameModule):
                 )
             )
         return s
+
+    # --- the web page --------------------------------------------------------------------
+
+    def visual(self, s: ChessState) -> dict[str, Any]:
+        """Board data for the page. Legal moves only when the question is "your move"
+        (they would give away the counting drills), and no evaluation of a position you
+        have not moved from yet."""
+        if s.mode == "drills":
+            b = Board(s.drill.fen)
+            # A mate puzzle faces the side to move, as puzzle sites do.
+            out = _board_view(b, flip=s.drill.kind == "mate" and b.side == BLACK)
+            out.update(
+                mode="drills",
+                drill=s.drill.kind,
+                drill_no=s.drill_no,
+                drills=s.drills,
+                right=s.right,
+                highlight=square_name(s.drill.piece_square) if s.drill.kind == "vision" else None,
+                moves=_moves_view(b) if s.drill.kind == "mate" and not s.done else [],
+                last_move=None,
+            )
+            return out
+        b = s.board
+        out = _board_view(b, flip=s.hero == BLACK)
+        your_turn = not s.done and b.side == s.hero
+        out.update(
+            mode="play",
+            hero="white" if s.hero == WHITE else "black",
+            moves=_moves_view(b) if your_turn else [],
+            sans=list(s.sans),
+            log=list(s.log),
+            result=s.result,
+            # Win% for you after each of your moves: already revealed, so safe to show.
+            review=[
+                {"san": san, "best": best, "played": played, "label": label}
+                for san, best, played, label in s.reviews
+            ],
+        )
+        return out
 
     # --- text -----------------------------------------------------------------------------
 

@@ -13,7 +13,7 @@ from edge_engine.core import Kind
 from edge_engine.loop import Session
 from edge_engine.modules import get_module
 from edge_engine.storage import Store
-from edge_engine.terminal import parse_answer
+from edge_engine.terminal import format_truth, parse_answer
 from edge_engine.web import server as web
 from edge_engine.web.server import ApiError, SessionPool, make_server
 from edge_engine.web.views import jsonable, session_view
@@ -131,7 +131,7 @@ def test_check_needs_wheels():
 def test_pool_refuses_bad_requests():
     pool = SessionPool(None)
     with pytest.raises(ApiError, match="no web page"):
-        pool.start("chess")  # no visuals yet (D-042)
+        pool.start("poker")  # no visuals yet (D-042)
     with pytest.raises(ApiError, match="rounds"):
         pool.start("dice", options={"rounds": 0})
     with pytest.raises(ApiError, match="unknown or expired"):
@@ -195,7 +195,7 @@ def call(port, method, path, body=None, headers=None, raw=None):
 
 def test_http_plays_a_whole_game(live):
     status, games, _ = call(live, "GET", "/api/games")
-    assert status == 200 and games == {"games": [{"name": "dice", "title": "Dice demo"}]}
+    assert status == 200 and [g["name"] for g in games["games"]] == ["dice", "chess"]
     status, view, _ = call(
         live, "POST", "/api/sessions", {"game": "dice", "seed": 4, "options": {"rounds": 2}}
     )
@@ -310,3 +310,99 @@ def test_cli_serve_options():
     args = build_parser().parse_args(["serve", "--port", "9000", "--no-open", "--no-log"])
     assert (args.port, args.no_open, args.no_log) == (9000, True, True)
     assert build_parser().parse_args(["serve"]).port == web.DEFAULT_PORT
+
+
+# --- chess page (9c) --------------------------------------------------------------------------
+
+
+def chess_session(**config):
+    return Session(get_module("chess"), seed=2, config={"depth": 1, **config})
+
+
+def test_chess_visual_play_lists_the_legal_moves_as_the_question_does():
+    s = chess_session()
+    v = s.module.visual(s.state)
+    assert len(v["pieces"]) == 32 and v["pieces"]["e1"] == "K" and v["pieces"]["d8"] == "q"
+    assert v["side"] == "white" and v["flip"] is False and v["check"] is None
+    assert sorted(m["san"] for m in v["moves"]) == sorted(s.question.choices)
+    assert {"from": "g1", "to": "f3", "san": "Nf3", "promotion": None} in v["moves"]
+    assert v["review"] == [] and v["last_move"] is None
+    json.dumps(jsonable(v), allow_nan=False)
+
+
+def test_chess_visual_as_black_flips_and_shows_the_engine_move():
+    s = chess_session(colour="black")
+    v = s.module.visual(s.state)
+    assert v["flip"] is True and v["hero"] == "black" and v["side"] == "black"
+    assert v["last_move"] is not None and v["sans"] == [s.state.sans[0]]
+    assert v["log"][0].startswith("Engine plays")
+
+
+def test_chess_visual_after_a_move_shows_the_review_only_for_moves_already_made():
+    s = chess_session()
+    s.answer("e4", 1.0)
+    v = s.module.visual(s.state)
+    assert len(v["review"]) == 1 and v["review"][0]["san"] == "e4"
+    assert 0 <= v["review"][0]["played"] <= 100
+    assert v["sans"][0] == "e4" and len(v["sans"]) == 2  # your move and the engine's reply
+    assert v["moves"]  # your turn again
+
+
+def test_chess_visual_marks_check_and_offers_every_promotion():
+    s = chess_session(fen="8/P5k1/8/8/8/8/8/K6r w - - 0 1")
+    v = s.module.visual(s.state)
+    assert v["check"] == "a1"
+    s = chess_session(fen="7k/P7/8/8/8/8/8/K7 w - - 0 1")
+    promos = [m for m in s.module.visual(s.state)["moves"] if m["from"] == "a7"]
+    assert sorted(m["promotion"] for m in promos) == ["B", "N", "Q", "R"]
+    assert {m["san"] for m in promos} <= set(s.question.choices)
+
+
+def test_chess_drills_never_send_moves_for_the_counting_questions():
+    s = Session(get_module("chess"), seed=1, config={"mode": "drills", "drills": 3})
+    seen = set()
+    while not s.done:
+        v = s.module.visual(s.state)
+        q = s.question
+        seen.add(v["drill"])
+        if v["drill"] == "vision":
+            assert v["moves"] == [] and v["highlight"]
+            s.answer(0.0, 1.0)
+        else:
+            assert v["highlight"] is None
+            assert v["flip"] is (v["side"] == "black")  # a puzzle faces the side to move
+            assert sorted(m["san"] for m in v["moves"]) == sorted(q.choices)
+            s.answer(q.choices[0], 1.0)
+    assert seen == {"vision", "mate"}
+
+
+def test_chess_plays_the_same_through_the_pool_and_session():
+    pool = SessionPool(None)
+    view = pool.start("chess", seed=9, options={"depth": 1})
+    direct = Session(get_module("chess"), seed=9, config={"depth": 1})
+    for _ in range(3):
+        san = sorted(m["san"] for m in view["visual"]["moves"])[0]
+        assert san in direct.question.choices
+        view = pool.answer(view["id"], san, 1.0)
+        turns = direct.answer(san, 1.0)
+        assert [t["truth"] for t in view["revealed"]] == [
+            format_truth(t.question, t.truth) for t in turns
+        ]
+        assert view["visual"]["sans"] == direct.state.sans
+    view = pool.quit(view["id"])
+    assert view["done"] and view["result"]["completed"] is False
+    assert "PGN:" in view["result"]["summary"]
+
+
+def test_chess_over_http_accepts_uci_as_well_as_san(live):
+    _, view, _ = call(
+        live, "POST", "/api/sessions", {"game": "chess", "seed": 1, "options": {"depth": 1}}
+    )
+    status, view, _ = call(
+        live, "POST", f"/api/sessions/{view['id']}/answer", {"text": "g1f3", "seconds": 2}
+    )
+    assert status == 200 and view["revealed"][0]["answer"] == "Nf3"
+    status, body, _ = call(
+        live, "POST", f"/api/sessions/{view['id']}/answer", {"text": "Ke2e9", "seconds": 2}
+    )
+    assert status == 400

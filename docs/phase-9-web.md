@@ -9,8 +9,8 @@ edge-engine serve            # http://127.0.0.1:8765/ opens in your browser
 edge-engine serve --no-log   # play without saving answers
 ```
 
-Games get a page one at a time, each with its own visuals. So far: the dice demo. Every
-game still plays in the terminal (`edge-engine play <game>`).
+Games get a page one at a time, each with its own visuals. So far: the dice demo and
+chess. Every game still plays in the terminal (`edge-engine play <game>`).
 
 ## How a game moves
 
@@ -47,6 +47,28 @@ The rule for `visual` is that it shows nothing you are about to be asked. For th
 it holds the round, the target and the last roll, but not the count or the probability.
 The 36-outcome grid would give the count away, so the page draws it only after you have
 answered the count, or straight away with training wheels on.
+
+## Chess
+
+Click a piece to see where it can go, then click the square. A promotion asks which piece.
+You can also type the move (`Nf3` or `g1f3`). The move goes through the same question card
+as any other answer, so training wheels work as usual.
+
+Around the board: the engine's last moves, the move list, an eval bar and a review graph.
+Both show **win% for you after each of your moves**, from the engine's view at a shallow
+depth (not Stockfish). The conversion from the engine's centipawn score is the Lichess one:
+
+```math
+W(\mathrm{cp}) = 50 + 50\left(\frac{2}{1 + e^{-0.00368208\,\mathrm{cp}}} - 1\right)
+```
+
+The bar shows the value after your last move rather than the position you are about to
+move in, because that number has already been revealed: it costs no extra search and gives
+nothing away. For the same reason the page only receives the legal moves when the question
+is "your move". The board vision drills ask how many moves a piece has, so there it never
+gets them.
+
+Settings on the start page: play or drills, your colour and the engine's depth (1 to 6).
 
 ## Scoring is the same everywhere
 

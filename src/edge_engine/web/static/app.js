@@ -12,6 +12,7 @@
 
   // --- server calls ------------------------------------------------------------------
 
+  // The engine adapter (D-044): a Pyodide version would replace only this function.
   async function api(path, body) {
     const init = body === undefined
       ? {}
@@ -29,7 +30,7 @@
 
   const fmtPoints = (x) => (Math.round(x * 100) / 100).toFixed(2);
 
-  // --- game pictures -------------------------------------------------------------------
+  // --- dice -------------------------------------------------------------------------------
 
   // Pip positions on a 3x3 layout for each face.
   const PIPS = {
@@ -49,8 +50,10 @@
       </svg>`;
   }
 
-  function DiceVisual({ visual, showGrid }) {
-    const { round, rounds, target, last_roll: roll, hits } = visual;
+  function DiceVisual({ view, revealedIds }) {
+    const { round, rounds, target, last_roll: roll, hits } = view.visual;
+    // The grid shades the answer to the count question, so it waits for that answer (D-047).
+    const showGrid = view.wheels || revealedIds.has(`r${round}-count`);
     const finished = round >= rounds;
     const faces = [1, 2, 3, 4, 5, 6];
     return html`
@@ -82,12 +85,202 @@
       </div>`;
   }
 
-  // Each game's picture. A game without an entry has no web page yet (D-042).
-  const VISUALS = {
-    dice: ({ view, revealedIds }) => html`
-      <${DiceVisual}
-        visual=${view.visual}
-        showGrid=${view.wheels || revealedIds.has(`r${view.visual.round}-count`)} />`,
+  // --- chess ------------------------------------------------------------------------------
+
+  const FILES = "abcdefgh";
+  // Solid glyphs for both sides, coloured by CSS; U+FE0E asks for text, not emoji.
+  const GLYPHS = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+  const SQ = 60;
+
+  function squareXY(name, flip) {
+    const f = FILES.indexOf(name[0]);
+    const r = parseInt(name[1], 10) - 1;
+    return flip ? [(7 - f) * SQ, r * SQ] : [f * SQ, (7 - r) * SQ];
+  }
+
+  function Board({ visual, onMove, disabled }) {
+    const { pieces, flip, last_move: last, check, highlight, moves } = visual;
+    const [selected, setSelected] = useState(null);
+    const [promos, setPromos] = useState(null); // moves to choose between
+    const targets = selected ? moves.filter((m) => m.from === selected) : [];
+
+    function click(name) {
+      if (disabled || !onMove) return;
+      const here = targets.filter((m) => m.to === name);
+      if (here.length === 1) {
+        setSelected(null);
+        onMove(here[0].san);
+      } else if (here.length > 1) {
+        setPromos(here); // a promotion: one move per piece
+      } else {
+        setSelected(moves.some((m) => m.from === name) ? name : null);
+        setPromos(null);
+      }
+    }
+
+    const cells = [];
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const name = FILES[f] + (r + 1);
+        const [x, y] = squareXY(name, flip);
+        const marks = [
+          (r + f) % 2 ? "light" : "dark",
+          last && (name === last.from || name === last.to) ? "last" : "",
+          name === check ? "check" : "",
+          name === selected ? "selected" : "",
+          name === highlight ? "focus" : "",
+        ].join(" ");
+        cells.push(html`<rect key=${"s" + name} x=${x} y=${y} width=${SQ} height=${SQ}
+          class=${"sq " + marks} onClick=${() => click(name)} />`);
+      }
+    }
+    const coords = [];
+    for (let i = 0; i < 8; i++) {
+      const file = flip ? FILES[7 - i] : FILES[i];
+      const rank = flip ? i + 1 : 8 - i;
+      // Each label takes the other square colour, so it reads on both.
+      const bottom = file + (flip ? 8 : 1);
+      const left = (flip ? "h" : "a") + rank;
+      const on = (name) => ((FILES.indexOf(name[0]) + parseInt(name[1], 10) - 1) % 2 ? "on-light" : "on-dark");
+      coords.push(html`<text key=${"f" + i} class=${"coord " + on(bottom)} x=${i * SQ + SQ - 4}
+        y=${8 * SQ - 4} text-anchor="end">${file}</text>`);
+      coords.push(html`<text key=${"r" + i} class=${"coord " + on(left)} x="3" y=${i * SQ + 12}>${rank}</text>`);
+    }
+    return html`
+      <div class="board-wrap">
+        <svg class="board" viewBox="0 0 480 480" role="img"
+          aria-label=${`chess board, ${visual.side} to move`}>
+          ${cells}
+          ${coords}
+          ${Object.entries(pieces).map(([name, p]) => {
+            const [x, y] = squareXY(name, flip);
+            const white = p === p.toUpperCase();
+            return html`<text key=${"p" + name} x=${x + SQ / 2} y=${y + SQ / 2 + 2}
+              class=${"piece " + (white ? "white" : "black")}
+              onClick=${() => click(name)}>${GLYPHS[p.toLowerCase()] + "︎"}</text>`;
+          })}
+          ${targets.map((m) => {
+            const [x, y] = squareXY(m.to, flip);
+            const capture = pieces[m.to] !== undefined;
+            return html`<circle key=${"t" + m.to + (m.promotion || "")} cx=${x + SQ / 2} cy=${y + SQ / 2}
+              r=${capture ? SQ / 2 - 3 : 9} class=${capture ? "target capture" : "target"}
+              onClick=${() => click(m.to)} />`;
+          })}
+        </svg>
+        ${promos && html`
+          <div class="row promo">
+            <span>Promote to</span>
+            ${promos.map((m) => html`
+              <button key=${m.san} onClick=${() => { setPromos(null); setSelected(null); onMove(m.san); }}>
+                ${m.promotion}</button>`)}
+          </div>`}
+      </div>`;
+  }
+
+  function EvalBar({ review }) {
+    const last = review.length ? review[review.length - 1].played : null;
+    const pct = last === null ? 50 : last;
+    const label = last === null ? "no move yet" : `${pct.toFixed(0)}% for you after your last move`;
+    return html`
+      <div class="evalbar" role="img" aria-label=${label} title=${label}>
+        <div class="evalfill" style=${{ height: `${pct}%` }}></div>
+        <span class="evallabel">${last === null ? "-" : pct.toFixed(0)}</span>
+      </div>`;
+  }
+
+  function ReviewGraph({ review }) {
+    if (review.length < 1) return null;
+    const W = 600, H = 150, pad = 28;
+    const n = review.length;
+    const x = (i) => pad + (n === 1 ? (W - 2 * pad) / 2 : (i * (W - 2 * pad)) / (n - 1));
+    const y = (v) => H - pad + 8 - (v / 100) * (H - pad);
+    const line = (key) => review.map((m, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(m[key]).toFixed(1)}`).join(" ");
+    const bad = (label) => label === "Blunder" || label === "Mistake";
+    return html`
+      <div class="panel">
+        <h2>Your moves, as win% for you</h2>
+        <svg class="review" viewBox=${`0 0 ${W} ${H}`} role="img"
+          aria-label="win percentage after each of your moves, against the best move">
+          ${[0, 50, 100].map((v) => html`
+            <g key=${v}>
+              <line x1=${pad} x2=${W - 8} y1=${y(v)} y2=${y(v)} class="gridline" />
+              <text x=${pad - 6} y=${y(v) + 4} text-anchor="end" class="axis">${v}</text>
+            </g>`)}
+          <path d=${line("best")} class="best" />
+          <path d=${line("played")} class="played" />
+          ${review.map((m, i) => html`
+            <circle key=${i} cx=${x(i)} cy=${y(m.played)} r="4" class=${bad(m.label) ? "dot bad" : "dot"}>
+              <title>${`${m.san}: ${m.played.toFixed(0)}% (best ${m.best.toFixed(0)}%), ${m.label}`}</title>
+            </circle>`)}
+        </svg>
+        <p class="muted">Solid: after the move you played. Dashed: after the best move. Red dots:
+          mistakes and blunders. Engine view at a shallow depth, not Stockfish.</p>
+      </div>`;
+  }
+
+  function MoveList({ sans }) {
+    if (!sans.length) return null;
+    const rows = [];
+    for (let i = 0; i < sans.length; i += 2) {
+      rows.push(`${i / 2 + 1}. ${sans[i]}${sans[i + 1] ? " " + sans[i + 1] : ""}`);
+    }
+    return html`<p class="moves">${rows.join("  ")}</p>`;
+  }
+
+  function ChessVisual({ view, onMove }) {
+    const v = view.visual;
+    const canMove = !view.done && view.question && view.question.kind === "decision";
+    const board = html`<${Board} key=${view.screen_id} visual=${v}
+      onMove=${canMove ? onMove : null} disabled=${!canMove} />`;
+    if (v.mode === "drills") {
+      const kind = v.drill === "mate" ? "Mate in one" : "Board vision";
+      const finished = v.drill_no >= v.drills;
+      return html`
+        <div class="panel">
+          <div class="row spread">
+            <h2>${finished ? "All drills done" : `Drill ${v.drill_no + 1} of ${v.drills}: ${kind}`}</h2>
+            <span class="muted">${v.side} to move${v.highlight ? ` · the piece on ${v.highlight} is outlined` : ""}</span>
+          </div>
+          ${board}
+        </div>`;
+    }
+    return html`
+      <div class="panel">
+        <div class="row spread">
+          <h2>${v.result ? `Game over: ${v.result}` : `You play ${v.hero}`}</h2>
+          <span class="muted">${v.side} to move</span>
+        </div>
+        ${v.log.map((line, i) => html`<p key=${i} class="muted">${line}</p>`)}
+        <div class="row board-row">
+          ${board}
+          <${EvalBar} review=${v.review} />
+        </div>
+        <${MoveList} sans=${v.sans} />
+      </div>
+      <${ReviewGraph} review=${v.review} />`;
+  }
+
+  // --- the games the page knows ------------------------------------------------------------
+
+  // A game without an entry has no web page yet (D-042). `screen`: also show the game's
+  // terminal text (chess draws its own board instead). `boardAnswers`: decisions are made
+  // by clicking the picture, with a text box as the fallback.
+  const GAMES = {
+    dice: {
+      Visual: DiceVisual,
+      screen: true,
+      options: [{ key: "rounds", label: "Rounds", type: "number", min: 1, value: "3" }],
+    },
+    chess: {
+      Visual: ChessVisual,
+      screen: false,
+      boardAnswers: true,
+      options: [
+        { key: "mode", label: "Mode", choices: ["play", "drills"], value: "play" },
+        { key: "colour", label: "Colour", choices: ["white", "black"], value: "white" },
+        { key: "depth", label: "Engine depth", type: "number", min: 1, max: 6, value: "3" },
+      ],
+    },
   };
 
   // --- asking a question -----------------------------------------------------------------
@@ -116,14 +309,14 @@
       </div>`;
   }
 
-  function AnswerInput({ q, value, setValue, onSubmit, busy }) {
-    if (q.kind === "decision") {
+  function AnswerInput({ q, value, setValue, onSubmit, busy, boardAnswers }) {
+    const submit = (e) => { e.preventDefault(); onSubmit(value); };
+    if (q.kind === "decision" && !boardAnswers) {
       return html`<div class="row">
         ${q.choices.map((c) => html`
           <button key=${c} disabled=${busy} onClick=${() => onSubmit(c)}>${c}</button>`)}
       </div>`;
     }
-    const submit = (e) => { e.preventDefault(); onSubmit(value); };
     if (q.kind === "interval") {
       const [lo, hi] = value.split(" ");
       const set = (a, b) => setValue(`${a ?? ""} ${b ?? ""}`);
@@ -139,45 +332,56 @@
       <input type="range" min="0" max="1" step="0.01" aria-label="probability"
         value=${Number.isFinite(parseFloat(value)) ? parseFloat(value) : 0.5}
         onInput=${(e) => setValue(e.target.value)} />`;
+    const placeholder = q.kind === "decision" ? "click the board, or type a move" : q.hint;
     return html`<form class="row" onSubmit=${submit}>
       ${slider}
-      <input type="text" aria-label="answer" placeholder=${q.hint} value=${value} autoFocus
-        onInput=${(e) => setValue(e.target.value)} />
+      <input type="text" aria-label="answer" placeholder=${placeholder} value=${value}
+        autoFocus=${q.kind !== "decision"} onInput=${(e) => setValue(e.target.value)} />
       <button class="primary" disabled=${busy}>Answer</button>
     </form>`;
   }
 
-  function QuestionCard({ view, onAnswer, onCheck }) {
+  function QuestionCard({ view, cardKey, boardAnswers, pending, onAnswer, onCheck }) {
     const q = view.question;
     const [value, setValue] = useState(q.kind === "interval" ? " " : "");
     const [error, setError] = useState("");
     const [check, setCheck] = useState(null); // wheels: {text, score, feedback}
     const [busy, setBusy] = useState(false);
+    const busyRef = useRef(false);
     const start = useRef(performance.now());
 
+    const setBusyBoth = (b) => { busyRef.current = b; setBusy(b); };
+
     async function send(text) {
-      setBusy(true);
+      if (busyRef.current) return;
+      setBusyBoth(true);
       setError("");
       try {
         await onAnswer(text, (performance.now() - start.current) / 1000);
       } catch (e) {
         setError(e.message);
-        setBusy(false);
+        setBusyBoth(false);
       }
     }
 
     async function submit(text) {
       if (!view.wheels) return send(text);
+      if (busyRef.current) return;
       // Training wheels: show what this answer would score before it counts.
-      setBusy(true);
+      setBusyBoth(true);
       setError("");
       try {
         setCheck({ text, ...(await onCheck(text)) });
       } catch (e) {
         setError(e.message);
       }
-      setBusy(false);
+      setBusyBoth(false);
     }
+
+    // An answer made on the picture (a move on the board) arrives here.
+    useEffect(() => {
+      if (pending && pending.key === cardKey) submit(pending.text);
+    }, [pending && pending.n]);
 
     return html`
       ${view.aid && html`<${AidPanel} aid=${view.aid} />`}
@@ -186,7 +390,7 @@
           <span class="badge">${q.kind}</span>
           <${Timer} start=${start.current} target=${q.kind === "speed" ? q.target_seconds : null} />
         </div>
-        <p class="prompt">${q.prompt}</p>
+        <p class="prompt">${boardAnswers && q.kind === "decision" ? q.prompt.split(" Legal:")[0] : q.prompt}</p>
         ${check
           ? html`
             <div class="wheels panel">
@@ -198,7 +402,9 @@
                 <button disabled=${busy} onClick=${() => setCheck(null)}>Try another</button>
               </div>
             </div>`
-          : html`<${AnswerInput} q=${q} value=${value} setValue=${setValue} onSubmit=${submit} busy=${busy} />`}
+          : html`<${AnswerInput} q=${q} value=${value} setValue=${setValue} onSubmit=${submit}
+              busy=${busy} boardAnswers=${boardAnswers} />`}
+        ${busy && !check && html`<p class="muted">Thinking...</p>`}
         ${q.skippable && !check && html`<p><button disabled=${busy} onClick=${() => send("skip")}>Skip</button></p>`}
         ${error && html`<p class="error" role="alert">${error}</p>`}
       </div>`;
@@ -209,10 +415,11 @@
   function Reveal({ turn }) {
     const right = turn.score.correct;
     const cls = right === true ? "right" : right === false ? "wrong" : "";
+    const prompt = turn.prompt.split(" Legal:")[0];
     return html`
       <div class=${"reveal " + cls}>
-        <p><strong>${turn.prompt}</strong></p>
-        <p>You: ${turn.answer} · Truth: ${turn.truth} · Points: ${fmtPoints(turn.score.points)}
+        <p><strong>${prompt}</strong></p>
+        <p>You: ${turn.answer} · ${turn.kind === "decision" ? "Best" : "Truth"}: ${turn.truth} · Points: ${fmtPoints(turn.score.points)}
           ${turn.kind === "speed" ? ` · ${turn.seconds} s` : ""}</p>
         <p class="muted">${turn.explanation}</p>
         ${turn.tip && html`<p class="muted">Tip: ${turn.tip}</p>`}
@@ -239,7 +446,7 @@
       <div class="panel">
         <h2>${result.completed ? "Session finished" : "Session stopped early"}</h2>
         <p>${result.answers} answers, ${fmtPoints(result.points)} points out of ${result.answers}.</p>
-        ${result.summary && html`<p class="muted">${result.summary}</p>`}
+        ${result.summary && html`<p class="muted pre">${result.summary}</p>`}
         <div class="row">
           <button class="primary" onClick=${onAgain}>Play again</button>
           <button onClick=${onBack}>All games</button>
@@ -249,15 +456,43 @@
 
   // --- screens ---------------------------------------------------------------------------
 
+  function Option({ spec, value, onChange }) {
+    if (spec.choices) {
+      return html`<label>${spec.label}
+        <select value=${value} onChange=${(e) => onChange(e.target.value)}>
+          ${spec.choices.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}
+        </select></label>`;
+    }
+    return html`<label>${spec.label}
+      <input type="number" min=${spec.min} max=${spec.max} value=${value}
+        onInput=${(e) => onChange(e.target.value)} /></label>`;
+  }
+
+  function GameCard({ game, wheels, seed, onStart }) {
+    const specs = (GAMES[game.name] || {}).options || [];
+    const [values, setValues] = useState(Object.fromEntries(specs.map((s) => [s.key, s.value])));
+    function start() {
+      const options = {};
+      for (const s of specs) {
+        const v = values[s.key];
+        if (v === "" || v === undefined) continue;
+        options[s.key] = s.type === "number" ? parseInt(v, 10) : v;
+      }
+      const n = seed.trim() === "" ? null : parseInt(seed, 10);
+      onStart({ game: game.name, wheels, seed: Number.isFinite(n) ? n : null, options });
+    }
+    return html`
+      <div class="panel game-card">
+        <strong>${game.title}</strong>
+        ${specs.map((s) => html`<${Option} key=${s.key} spec=${s} value=${values[s.key]}
+          onChange=${(v) => setValues({ ...values, [s.key]: v })} />`)}
+        <button class="primary" onClick=${start}>Play</button>
+      </div>`;
+  }
+
   function Picker({ games, onStart, error }) {
     const [wheels, setWheels] = useState(false);
     const [seed, setSeed] = useState("");
-    const [rounds, setRounds] = useState("3");
-    function start(game) {
-      const options = game === "dice" && rounds ? { rounds: parseInt(rounds, 10) } : {};
-      const s = seed.trim() === "" ? null : parseInt(seed, 10);
-      onStart({ game, wheels, seed: Number.isFinite(s) ? s : null, options });
-    }
     return html`
       <h1>Edge Engine</h1>
       <p class="muted">Practise probability, bet sizing and game theory. Every answer is checked
@@ -268,20 +503,19 @@
           Training wheels (see each answer first; logged separately)</label>
         <label>Seed <input type="number" value=${seed} placeholder="random"
           onInput=${(e) => setSeed(e.target.value)} /></label>
-        <label>Rounds <input type="number" min="1" value=${rounds}
-          onInput=${(e) => setRounds(e.target.value)} /></label>
       </div>
       ${error && html`<p class="error" role="alert">${error}</p>`}
       <div class="games">
-        ${games.map((g) => html`
-          <button key=${g.name} class="game-card panel" onClick=${() => start(g.name)}>
-            <strong>${g.title}</strong><span class="muted">${g.name}</span>
-          </button>`)}
+        ${games.filter((g) => GAMES[g.name]).map((g) => html`
+          <${GameCard} key=${g.name} game=${g} wheels=${wheels} seed=${seed} onStart=${onStart} />`)}
       </div>`;
   }
 
   function Play({ view, batches, revealedIds, onAnswer, onCheck, onQuit, onBack, onAgain }) {
-    const Visual = VISUALS[view.game];
+    const game = GAMES[view.game];
+    const [pending, setPending] = useState(null); // {key, text, n}: an answer made on the picture
+    const cardKey = view.question ? view.question.id + ":" + view.answered : "";
+    const onPicture = (text) => setPending((p) => ({ key: cardKey, text, n: (p ? p.n : 0) + 1 }));
     return html`
       <div class="row spread">
         <div>
@@ -291,13 +525,14 @@
         </div>
         ${!view.done && html`<button onClick=${onQuit}>Stop</button>`}
       </div>
-      ${Visual && html`<${Visual} view=${view} revealedIds=${revealedIds} />`}
+      <${game.Visual} view=${view} revealedIds=${revealedIds} onMove=${onPicture} />
       ${view.done
         ? html`<${Summary} result=${view.result} onBack=${onBack} onAgain=${onAgain} />`
         : html`
-          ${view.screen && html`<p>${view.screen}</p>`}
-          <${QuestionCard} key=${view.question.id + ":" + view.answered}
-            view=${view} onAnswer=${onAnswer} onCheck=${onCheck} />`}
+          ${game.screen && view.screen && html`<p class="pre">${view.screen}</p>`}
+          <${QuestionCard} key=${cardKey} cardKey=${cardKey} view=${view}
+            boardAnswers=${!!game.boardAnswers} pending=${pending}
+            onAnswer=${onAnswer} onCheck=${onCheck} />`}
       <${Reveals} batches=${batches} />`;
   }
 
@@ -343,7 +578,7 @@
     if (!view) return html`<main><${Picker} games=${games} onStart=${start} error=${error} /></main>`;
     const revealedIds = new Set(batches.flat().map((t) => t.question_id));
     return html`<main>
-      <${Play} view=${view} batches=${batches} revealedIds=${revealedIds}
+      <${Play} key=${view.id} view=${view} batches=${batches} revealedIds=${revealedIds}
         onAnswer=${answer} onCheck=${check} onQuit=${quit}
         onBack=${() => setView(null)} onAgain=${() => start(lastStart.current)} />
       ${error && html`<p class="error" role="alert">${error}</p>`}
