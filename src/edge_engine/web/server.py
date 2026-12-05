@@ -51,7 +51,11 @@ MAX_BODY = 64 * 1024
 MAX_SECONDS = 24 * 3600.0
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
-_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+_TYPES = {
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".woff2": "font/woff2",  # IBM Plex, shipped with the app (SIL Open Font License)
+}
 
 
 def _static_files() -> dict[str, tuple[str, str]]:
@@ -149,6 +153,15 @@ class SessionPool:
             raise ApiError(HTTPStatus.CONFLICT, "checking answers needs training wheels")
         score, feedback = aid.judge(self._parse(q, text))
         return {"score": None if score is None else score_view(score), "feedback": feedback}
+
+    def undo(self, sid: str) -> dict[str, Any]:
+        """Take back the last decision (chess). The taken-back answer stays logged."""
+        session = self._session(sid)
+        try:
+            session.undo()
+        except ValueError as e:
+            raise ApiError(HTTPStatus.CONFLICT, str(e)) from None
+        return self._view(sid, session)
 
     def quit(self, sid: str) -> dict[str, Any]:
         session = self._session(sid)
@@ -300,6 +313,8 @@ def make_handler(pool: SessionPool) -> type[BaseHTTPRequestHandler]:
                     return pool.check(sid, _field(body, "text", str, ""))
                 if action == "quit":
                     return pool.quit(sid)
+                if action == "undo":
+                    return pool.undo(sid)
             raise ApiError(HTTPStatus.NOT_FOUND, "not found")
 
         def do_GET(self) -> None:  # noqa: N802 (base API)

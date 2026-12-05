@@ -124,12 +124,14 @@ function ReviewGraph({ review }) {
         <path d=${line("best")} class="best" />
         <path d=${line("played")} class="played" />
         ${review.map((m, i) => html`
-          <circle key=${i} cx=${x(i)} cy=${y(m.played)} r="4" class=${bad(m.label) ? "dot bad" : "dot"}>
-            <title>${`${m.san}: ${m.played.toFixed(0)}% (best ${m.best.toFixed(0)}%), ${m.label}`}</title>
+          <circle key=${i} cx=${x(i)} cy=${y(m.played)} r=${m.taken ? 6 : 4}
+            class=${(bad(m.label) ? "dot bad" : "dot") + (m.taken ? " taken" : "")}>
+            <title>${`${m.san}: ${m.played.toFixed(0)}% (best ${m.best.toFixed(0)}%), ${m.label}${m.taken ? ", taken back" : ""}`}</title>
           </circle>`)}
       </svg>
       <p class="muted">Solid: after the move you played. Dashed: after the best move. Red dots:
-        mistakes and blunders. Engine view at a shallow depth, not Stockfish.</p>
+        mistakes and blunders. ${review.some((m) => m.taken) ? "Rings: moves you took back (they still count). " : ""}Engine
+        view at a shallow depth, not Stockfish.</p>
     </div>`;
 }
 

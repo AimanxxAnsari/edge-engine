@@ -115,6 +115,10 @@ class ChessState:
     done: bool = False
     asked: int = 0
     cache: dict[str, dict[str, float]] = field(default_factory=dict)
+    # (moves played, reviews so far) when each of your decisions was asked
+    marks: list[tuple[int, int]] = field(default_factory=list)
+    takebacks: int = 0
+    taken: list[int] = field(default_factory=list)  # reviews of moves you took back
 
 
 class Chess(GameModule):
@@ -238,6 +242,26 @@ class Chess(GameModule):
 
     def is_terminal(self, s: ChessState) -> bool:
         return s.done
+
+    def can_undo(self, s: ChessState) -> bool:
+        return s.mode == "play" and not s.done and bool(s.marks)
+
+    def undo(self, s: ChessState) -> ChessState:
+        """Take back your last move and everything played after it (the engine's reply,
+        and any forced move of yours). The move stays scored; its review is marked."""
+        if not self.can_undo(s):
+            raise ValueError("no move of yours to take back")
+        target, review = s.marks.pop()
+        mine = s.sans[target]
+        while len(s.sans) > target:
+            s.board.undo()
+            s.sans.pop()
+        s.taken.append(review)
+        s.takebacks += 1
+        s.pending = None
+        s.asked = 0
+        s.log = [f"You took back {mine}. It still counts in your score."]
+        return s
 
     def result(self, s: ChessState) -> float:
         if s.mode == "drills":
@@ -363,6 +387,7 @@ class Chess(GameModule):
         s.asked += 1
         s.right += bool(score.correct)
         if q.category == "chess-move":
+            s.marks.append((len(s.sans), len(s.reviews)))
             s.pending = answer
             values = self._move_values(s)
             best = max(values.values())
@@ -407,10 +432,12 @@ class Chess(GameModule):
             sans=list(s.sans),
             log=list(s.log),
             result=s.result,
+            can_undo=self.can_undo(s),
+            takebacks=s.takebacks,
             # Win% for you after each of your moves: already revealed, so safe to show.
             review=[
-                {"san": san, "best": best, "played": played, "label": label}
-                for san, best, played, label in s.reviews
+                {"san": san, "best": best, "played": played, "label": label, "taken": i in s.taken}
+                for i, (san, best, played, label) in enumerate(s.reviews)
             ],
         )
         return out
@@ -445,5 +472,11 @@ class Chess(GameModule):
             bad = [f"{san} (−{b - a:.0f}% win)" for san, b, a, _ in worst if b - a >= 5]
             if bad:
                 lines.append("Biggest drops: " + ", ".join(bad) + ".")
+        if s.takebacks:
+            n = s.takebacks
+            lines.append(
+                f"You took back {n} move{'s' if n > 1 else ''}; "
+                f"{'they' if n > 1 else 'it'} still count in the accuracy above."
+            )
         lines.append("PGN: " + to_pgn(s.sans, s.result or "*"))
         return "\n".join(lines)

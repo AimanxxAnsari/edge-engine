@@ -12,6 +12,18 @@ edge-engine serve --no-log   # play without saving answers
 Games get a page one at a time, each with its own visuals. So far: the dice demo, chess,
 blackjack, backgammon and poker. Every game still plays in the terminal (`edge-engine play <game>`).
 
+## The look
+
+The pages use a trading-desk style: slate surfaces in three levels, one amber accent for
+actions and the figures that matter, cyan for secondary data, and IBM Plex type (condensed
+for headings and the figures bar). A bar across the top of every screen carries the wordmark,
+the game and its live figures (answers and points). The start page groups the games into
+"Probability and sizing" and "Games of skill", each tile saying in one line what the game
+trains, with its settings folded away. While you play, the picture sits on the left and the
+question and reveals on the right; on a phone they stack. Light and dark follow the system
+setting. The fonts ship with the app (SIL Open Font License), so the page needs nothing new
+from the internet and the security policy stays as strict as before.
+
 ## How a game moves
 
 The terminal used to run a whole session in one call, waiting inside `ask()` for each
@@ -67,6 +79,12 @@ move in, because that number has already been revealed: it costs no extra search
 nothing away. For the same reason the page only receives the legal moves when the question
 is "your move". The board vision drills ask how many moves a piece has, so there it never
 gets them.
+
+**Taking a move back.** In a game against the engine, Take back (under the move box) undoes
+your last move and the engine's reply, so you can try another. The move you took back still
+counts: it stays in your score, your history and your accuracy, and the review graph draws it
+as a ring. The summary says how many takebacks you used. Takebacks work while the game is on,
+not after it ends, and not in the drills.
 
 Settings on the start page: play or drills, your colour and the engine's depth (1 to 6).
 

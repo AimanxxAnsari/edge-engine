@@ -108,6 +108,15 @@ class GameModule(ABC):
         """Training wheels: game-specific feedback on an answer before it counts. Optional."""
         return ""
 
+    def can_undo(self, state: Any) -> bool:
+        """Whether the player may take back their last decision now. Optional."""
+        return False
+
+    def undo(self, state: Any) -> Any:
+        """Take back the player's last decision; return the state to ask it again from.
+        Answers already scored stay scored and logged."""
+        raise ValueError(f"{self.name} has no takebacks")
+
     def visual(self, state: Any) -> Mapping[str, Any]:
         """Web app: plain data the game's page draws (dice, cards, boards). Optional.
 
