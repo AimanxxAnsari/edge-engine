@@ -9,11 +9,12 @@ import backgammon from "./backgammon.js";
 import poker from "./poker.js";
 import market from "./market.js";
 import kelly from "./kelly.js";
+import mental from "./mental.js";
 
 // A game without an entry has no web page yet (D-042). `screen`: also show the game's
 // terminal text (chess draws its own board instead). `boardAnswers`: decisions are made
 // by clicking the picture, with a text box as the fallback.
-const GAMES = { dice, chess, blackjack, backgammon, poker, market, kelly };
+const GAMES = { dice, chess, blackjack, backgammon, poker, market, kelly, mental };
 
 function Timer({ start, target }) {
   const [now, setNow] = useState(performance.now());
@@ -209,6 +210,17 @@ function Summary({ result, onBack, onAgain, showText = true }) {
 // --- screens ---------------------------------------------------------------------------
 
 function Option({ spec, value, onChange }) {
+  if (spec.type === "bool") {
+    return html`<label><input type="checkbox" checked=${value} onChange=${(e) => onChange(e.target.checked)} />
+      ${spec.label}</label>`;
+  }
+  if (spec.type === "multi") {
+    const toggle = (c) => onChange(value.includes(c) ? value.filter((x) => x !== c) : [...value, c]);
+    return html`<fieldset class="multi"><legend>${spec.label}</legend>
+      ${spec.choices.map((c) => html`<label key=${c}>
+        <input type="checkbox" checked=${value.includes(c)} onChange=${() => toggle(c)} />${c}</label>`)}
+    </fieldset>`;
+  }
   if (spec.choices) {
     return html`<label>${spec.label}
       <select value=${value} onChange=${(e) => onChange(e.target.value)}>
@@ -228,7 +240,9 @@ function GameCard({ game, wheels, seed, onStart }) {
     for (const s of specs) {
       const v = values[s.key];
       if (v === "" || v === undefined) continue;
-      options[s.key] = s.type === "number" ? parseInt(v, 10) : s.type === "float" ? parseFloat(v) : v;
+      if (s.type === "multi") options[s.key] = v.join(",");
+      else if (s.type === "bool") options[s.key] = v;
+      else options[s.key] = s.type === "number" ? parseInt(v, 10) : s.type === "float" ? parseFloat(v) : v;
     }
     const n = seed.trim() === "" ? null : parseInt(seed, 10);
     onStart({ game: game.name, wheels, seed: Number.isFinite(n) ? n : null, options });
@@ -265,6 +279,9 @@ function Picker({ games, onStart, error }) {
 
 function Play({ view, batches, revealedIds, onAnswer, onCheck, onQuit, onBack, onAgain }) {
   const game = GAMES[view.game];
+  // A game may run its own question flow (the timed mental maths sprint), in which case it
+  // gets the raw answer call and draws its own results instead of the shared card.
+  const own = !view.done && view.question && game.ownsQuestion && game.ownsQuestion(view);
   const [pending, setPending] = useState(null); // {key, text, n}: an answer made on the picture
   const cardKey = view.question ? view.question.id + ":" + view.answered : "";
   const onPicture = (text) => setPending((p) => ({ key: cardKey, text, n: (p ? p.n : 0) + 1 }));
@@ -278,16 +295,16 @@ function Play({ view, batches, revealedIds, onAnswer, onCheck, onQuit, onBack, o
       ${!view.done && html`<button onClick=${onQuit}>Stop</button>`}
     </div>
     <${game.Visual} view=${view} revealedIds=${revealedIds} revealed=${batches.flat()}
-      onMove=${onPicture} />
+      onMove=${onPicture} onAnswer=${own ? onAnswer : null} />
     ${view.done
       ? html`<${Summary} result=${view.result} onBack=${onBack} onAgain=${onAgain}
           showText=${game.summaryText !== false} />`
-      : html`
+      : own ? null : html`
         ${game.screen && view.screen && html`<p class="pre">${view.screen}</p>`}
         <${QuestionCard} key=${cardKey} cardKey=${cardKey} view=${view}
           boardAnswers=${!!game.boardAnswers} pending=${pending}
           onAnswer=${onAnswer} onCheck=${onCheck} />`}
-    <${Reveals} batches=${batches} />`;
+    ${!own && html`<${Reveals} batches=${batches} />`}`;
 }
 
 function App() {

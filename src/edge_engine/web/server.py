@@ -44,6 +44,7 @@ WEB_GAMES: tuple[str, ...] = (
     "poker",
     "market",
     "kelly",
+    "mental",
 )
 MAX_SESSIONS = 20
 MAX_BODY = 64 * 1024
