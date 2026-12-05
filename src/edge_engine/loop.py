@@ -163,6 +163,20 @@ class Session:
             revealed += self._next_state()
         return revealed
 
+    def undo(self) -> None:
+        """Take back the last decision where the game allows it, and ask again.
+
+        Only between questions of a live game: a game that has ended has had its log
+        entry closed. The taken-back answer stays scored and logged; the game records
+        the takeback itself.
+        """
+        if self.done or self._index != 0 or self._pending:
+            raise ValueError("nothing to take back right now")
+        if not self.module.can_undo(self.state):
+            raise ValueError("nothing to take back")
+        self.state = self.module.undo(self.state)
+        self._enter_state()
+
     def quit(self) -> None:
         """Stop early: forecasts still waiting for their outcome are dropped, unscored."""
         self.out.completed = False
