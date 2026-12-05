@@ -214,7 +214,7 @@ Status (5 Dec 2026): 9a done (PR #13); 9b done (PR #14); 9c chess done (PR #15);
 - [ ] Optional GitHub Pages test
 - [x] docs/ explainer (`docs/phase-9-web.md`)
 - [x] Pushed (local-brain check passed)
-- [x] Teaching PDF in local-brain/pdfs/ (9b, 9c, 9d, 9e, 9f, 9g, 9h; 9i to do)
+- [x] Teaching PDF in local-brain/pdfs/ (9b, 9c, 9d, 9e, 9f, 9g, 9h, 9i)
 - [x] Work-log entry in docs/log.md (9b, 9c, 9d, 9e, 9f, 9g, 9h, 9i)
 
 ---
