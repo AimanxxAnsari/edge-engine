@@ -4,8 +4,8 @@
 import { html, useState } from "./core.js";
 import { Die } from "./dice.js";
 import { PlayingCard } from "./cards.js";
+import { num, H, W, PAD, scale, ticks, Axes, LineChart } from "./charts.js";
 
-const num = (x, d = 2) => (Number.isInteger(x) ? String(x) : x.toFixed(d));
 const signed = (x, d = 2) => `${x > 0 ? "+" : ""}${x.toFixed(d)}`;
 
 // The engine labels a ten as "10"; the card picture wants one character.
@@ -47,71 +47,6 @@ function LastRound({ r }) {
   const traded = `you bought ${bought.length}${bought.length ? ` (at ${list(bought)})` : ""} and sold ${sold.length}${sold.length ? ` (at ${list(sold)})` : ""}`;
   return html`<p>Last round: ${r.trades.length === 0 ? "no trades" : traded}. Then ${r.item} was revealed.
     <span class="muted"> Who was informed is shown at the end.</span></p>`;
-}
-
-// --- small SVG charts -----------------------------------------------------------------
-
-const H = 230;
-// Charts draw in a narrower box on a phone so their text stays readable when scaled.
-const narrow = () => window.innerWidth < 600;
-const W = narrow() ? 340 : 560;
-const PAD = { l: 48, r: 92, t: 30, b: 42 };
-
-function scale(lo, hi, a, b) {
-  const span = hi - lo || 1;
-  return (x) => a + ((x - lo) / span) * (b - a);
-}
-
-function ticks(lo, hi, n = 5, whole = false) {
-  const step = Math.max(whole ? 1 : 0, Math.pow(10, Math.floor(Math.log10((hi - lo) / n || 1))));
-  const nice = [1, 2, 5, 10].map((m) => m * step).find((s) => (hi - lo) / s <= n) || step * 10;
-  const out = [];
-  for (let t = Math.ceil(lo / nice) * nice; t <= hi + 1e-9; t += nice) out.push(Math.round(t * 1e6) / 1e6);
-  return out;
-}
-
-function Axes({ x, y, xt, yt, xLabel, yLabel, w = W }) {
-  return html`<g class="mm-axis">
-    ${yt.map((t) => html`<g key=${"y" + t}>
-      <line x1=${PAD.l} x2=${w - PAD.r} y1=${y(t)} y2=${y(t)} class=${t === 0 ? "zero" : "grid"} />
-      <text x=${PAD.l - 6} y=${y(t)} text-anchor="end" dominant-baseline="central">${t}</text></g>`)}
-    ${xt.map((t) => html`<text key=${"x" + t} x=${x(t)} y=${H - PAD.b + 16} text-anchor="middle">${t}</text>`)}
-    <text x=${(PAD.l + w - PAD.r) / 2} y=${H - 4} text-anchor="middle">${xLabel}</text>
-    <text x=${4} y=${6} dominant-baseline="hanging" class="mm-ylabel">${yLabel}</text>
-  </g>`;
-}
-
-// Lines with a label at their right end, each with a short stroke of the line's colour
-// so the label still names its line where several lines meet.
-// `series`: [{name, cls, pts: [[x, y]], step, dots}]. `w`: narrower charts keep text legible.
-function LineChart({ series, xLabel, yLabel, markers = [], label, w = W, whole = false }) {
-  const xs = series.flatMap((s) => s.pts.map((p) => p[0]));
-  const ys = series.flatMap((s) => s.pts.map((p) => p[1])).concat(markers.map((m) => m.y), [0]);
-  const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
-  const yt = ticks(Math.min(...ys), Math.max(...ys), 5, whole);
-  const [y0, y1] = [Math.min(...ys, yt[0]), Math.max(...ys, yt[yt.length - 1])];
-  const x = scale(x0, x1, PAD.l, w - PAD.r);
-  const y = scale(y0, y1, H - PAD.b, PAD.t);
-  const path = (s) => s.pts.map((p, i) => {
-    if (i === 0) return `M${x(p[0])},${y(p[1])}`;
-    return s.step ? `H${x(p[0])}V${y(p[1])}` : `L${x(p[0])},${y(p[1])}`;
-  }).join("");
-  // Spread the end labels so they never sit on top of each other.
-  const ends = series.map((s) => ({ s, y: y(s.pts[s.pts.length - 1][1]) })).sort((a, b) => a.y - b.y);
-  ends.forEach((e, i) => { if (i > 0) e.y = Math.max(e.y, ends[i - 1].y + 14); });
-  return html`<svg class="mm-chart" viewBox=${`0 0 ${w} ${H}`} role="img" aria-label=${label}>
-    <${Axes} x=${x} y=${y} xt=${ticks(x0, x1, w < 500 ? 4 : 6)} yt=${yt} xLabel=${xLabel} yLabel=${yLabel} w=${w} />
-    ${series.map((s) => html`<path key=${s.name} d=${path(s)} class=${"mm-line " + s.cls} />`)}
-    ${series.filter((s) => s.dots).map((s) => s.pts.map((p, i) => html`
-      <circle key=${s.name + i} cx=${x(p[0])} cy=${y(p[1])} r="4" class=${"mm-dot " + s.cls}>
-        <title>${s.name}: ${s.fmt ? s.fmt(p) : `${p[0]}, ${num(p[1])}`}</title></circle>`))}
-    ${ends.map((e) => html`<g key=${e.s.name}>
-      <line x1=${w - PAD.r + 6} x2=${w - PAD.r + 20} y1=${e.y} y2=${e.y} class=${"mm-line " + e.s.cls} />
-      <text x=${w - PAD.r + 24} y=${e.y} dominant-baseline="central" class="mm-end">${e.s.name}</text></g>`)}
-    ${markers.map((m, i) => html`<g key=${"m" + i}>
-      <circle cx=${x(m.x)} cy=${y(m.y)} r="6" class="mm-marker"><title>${m.title}</title></circle>
-      <text x=${x(m.x)} y=${y(m.y) - 10} text-anchor="middle" class="mm-end">${m.label}</text></g>`)}
-  </svg>`;
 }
 
 // Exact distribution of the sum, with fair value marked. Sent only after the sd answer.
