@@ -813,3 +813,27 @@ Checks:
 - **In a real browser** (headless Chrome, not in CI): 80-question tests through the fast flow (Enter and Esc) and a practice session through the shared card, desktop and phone width, light and dark; no script errors and no sideways scrolling.
 
 *Found while trying it:* a rough session left a review list dozens long (now the first five, the rest folded), the weight bars were scaled to the largest so 14% looked full (now with headroom), and the scorecard ran off a phone screen (the counts and the time now share columns).
+
+
+---
+
+## 2026-12-05 - A new look, and chess takebacks
+
+The pages worked but looked like settings forms. The user asked for a much more attractive site and an undo button in chess. Choices made with the user: a trading-desk identity, game tiles with side-by-side play, and takebacks that still count.
+
+**[DECISION] D-067: a trading-desk design system.** Slate surfaces in three levels (ground, panel, raised) rather than identical cards, one amber accent (`#F2A93B`) for actions and key figures, cyan for secondary data, IBM Plex Sans with its condensed cut for headings and Plex Mono only for the big live figures. A light variant (pale steel desk, white panels, a darker amber for text) follows the system setting. Rejected: a graded-notebook look and a casino-floor look (offered; the user chose the desk). The chart colours were re-validated on the new dark panel (all checks pass).
+
+**[DECISION] D-068: the fonts ship with the app.** Loading them from Google Fonts would have needed the security policy loosened. Instead five WOFF2 files (about 94 KB, Latin subset, from the fontsource packages) and the licence sit in `static/`; the server now serves `.woff2` as `font/woff2`. The page needs nothing new from the internet.
+
+**[DECISION] D-069: the shell is laid out for play.** A sticky desk bar on every screen (wordmark, game, answers and points, Stop). The start page groups games into two shelves; each tile has an emblem, one line on what it trains, Play, and its settings behind a toggle. The play screen puts the picture on the left and the question card and reveals on the right (stacked below 900 px); finished games and the timed mental maths flow read in one column. The game descriptions and emblems live in `static/catalogue.js`.
+
+**[DECISION] D-070: chess takebacks still count.** Take back undoes your last move and everything after it (the engine's reply, and any forced move of yours) using the board's own undo, so repetition history is exact. The answer you took back stays scored and logged, the review marks it, and the summary counts takebacks; otherwise undoing every bad move would make the stats meaningless. `GameModule` gained optional `can_undo`/`undo`, `Session.undo()` re-asks the question, and `POST /api/sessions/<id>/undo` answers 409 when there is nothing to take back. Takebacks work only during a live game: once a game ends its log entry is closed. Rejected: erasing the answer (stats could be gamed) and takebacks only with training wheels.
+
+**[WORK] Built.** New `style.css` head (tokens, base, desk bar, tiles, play grid), `catalogue.js`, the shell's `Desk`, `Picker`, `GameCard` and `Play`; reveals now say Right or Wrong in words. Chess: `marks` (moves and reviews at each decision), `takebacks`, `taken`, `undo`. 433 tests pass with `--runslow` (4 new); ruff clean.
+
+Checks:
+- **Takebacks:** two moves taken back restore the starting position and its repetition history exactly, the same question is asked again, both answers still count, both reviews are marked, and a third takeback is refused; refused in drills, in other games, before your first move and after the game ends; the HTTP route answers 200 then 409.
+- **Fonts:** every font the stylesheet names is served as `font/woff2` and starts with the WOFF2 signature.
+- **In a real browser** (headless Chrome, not in CI): the start page, chess with a takeback (the move list went from `1. e4 Nc6 2. Nf3 Nf6` back to `1. e4 Nc6`), blackjack, backgammon, poker, dice, and full market, Kelly and mental maths games, desktop and phone, light and dark; no script errors and no sideways scrolling.
+
+*Found while trying it:* opening one tile's settings stretched its whole row; the review drew taken-back moves like any other (now rings); the phone desk bar wrapped onto three lines; the "show working" link was too faint in light mode; single-column screens had double spacing.
