@@ -7,11 +7,12 @@ import chess from "./chess.js";
 import blackjack from "./blackjack.js";
 import backgammon from "./backgammon.js";
 import poker from "./poker.js";
+import market from "./market.js";
 
 // A game without an entry has no web page yet (D-042). `screen`: also show the game's
 // terminal text (chess draws its own board instead). `boardAnswers`: decisions are made
 // by clicking the picture, with a text box as the fallback.
-const GAMES = { dice, chess, blackjack, backgammon, poker };
+const GAMES = { dice, chess, blackjack, backgammon, poker, market };
 
 function Timer({ start, target }) {
   const [now, setNow] = useState(performance.now());
@@ -214,7 +215,7 @@ function Option({ spec, value, onChange }) {
       </select></label>`;
   }
   return html`<label>${spec.label}
-    <input type="number" min=${spec.min} max=${spec.max} value=${value}
+    <input type="number" min=${spec.min} max=${spec.max} step=${spec.step || 1} value=${value}
       onInput=${(e) => onChange(e.target.value)} /></label>`;
 }
 
@@ -226,7 +227,7 @@ function GameCard({ game, wheels, seed, onStart }) {
     for (const s of specs) {
       const v = values[s.key];
       if (v === "" || v === undefined) continue;
-      options[s.key] = s.type === "number" ? parseInt(v, 10) : v;
+      options[s.key] = s.type === "number" ? parseInt(v, 10) : s.type === "float" ? parseFloat(v) : v;
     }
     const n = seed.trim() === "" ? null : parseInt(seed, 10);
     onStart({ game: game.name, wheels, seed: Number.isFinite(n) ? n : null, options });

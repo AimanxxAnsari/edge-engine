@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from functools import lru_cache
 from typing import Any
 
 from ...core import GameModule, Kind, Question
@@ -31,6 +32,9 @@ class MarketState:
     quote: tuple[Fraction, Fraction] | None = None
     log: list[str] = field(default_factory=list)
     threshold: int = 0  # for the binary-option question
+    answered: set[str] = field(default_factory=set)  # categories answered this round
+    quotes: list[tuple[int, Fraction, Fraction]] = field(default_factory=list)
+    path: list[tuple[int, Fraction]] = field(default_factory=list)  # (position, mark) per round
 
     @property
     def n(self) -> int:
@@ -51,6 +55,12 @@ def fmt(x: Fraction | float) -> str:
     if x.denominator == 1:
         return f"{x.numerator:+d}" if x < 0 else str(x.numerator)
     return f"{float(x):.2f}"
+
+
+@lru_cache(maxsize=64)
+def _distribution(kind: str, revealed: tuple[int, ...], n: int) -> dict[int, Fraction]:
+    # The page asks for the same picture many times a round; the card table is not free.
+    return contract.distribution(kind, revealed, n)
 
 
 def signed(x: Fraction) -> str:
@@ -153,6 +163,8 @@ class MarketMaking(GameModule):
             f"Position {s.position:+d}, cash {fmt(s.cash)}."
         )
         s.quote = None
+        s.answered = set()
+        s.path.append((s.position, self.mark(s)))
         return s
 
     def is_terminal(self, s: MarketState) -> bool:
@@ -298,10 +310,113 @@ class MarketMaking(GameModule):
     def observe(
         self, s: MarketState, q: Question, answer: Any, score: Score, seconds: float
     ) -> MarketState:
+        s.answered.add(q.category)
         if q.category == "quote":
             bid, ask = answer
             s.quote = (bots.price(bid), bots.price(ask))
+            s.quotes.append((s.shown, *s.quote))
         return s
+
+    # --- the web page --------------------------------------------------------------
+
+    def visual(self, s: MarketState) -> dict[str, Any]:
+        """The trading screen. Fair value, sd, the distribution and the mark are each
+        sent only after you have answered them this round; who was informed stays
+        hidden until the game ends."""
+        done = self.is_terminal(s)
+        top = 6 if s.kind == "dice" else 13  # the largest item; every item is at least 1
+        middle = sum(s.revealed) + (s.n - s.shown) * (1 + top) / 2
+        seen_fair = done or "fair-value" in s.answered
+        seen_sd = done or "std-dev" in s.answered
+        last = [t for t in s.trades if t.round == s.shown - 1]
+        out: dict[str, Any] = {
+            "kind": s.kind,
+            "n": s.n,
+            "shown": s.shown,
+            "done": done,
+            "revealed": [contract.item_label(s.kind, v) for v in s.revealed],
+            "position": s.position,
+            "limit": s.limit,
+            "cash": float(s.cash),
+            "bots": s.bots,
+            "informed_share": s.informed_share,
+            "max_width": None if done else self.max_width(s),
+            "fair": float(self.fair(s)) if seen_fair else None,
+            "sd": self.sd(s) if seen_sd else None,
+            "mark": float(self.mark(s)) if "mark-to-market" in s.answered else None,
+            "dist": None,
+            "ladder_centre": float(self.fair(s)) if seen_fair else middle,
+            "last_round": None
+            if s.shown == 0
+            else {
+                "item": contract.item_label(s.kind, s.items[s.shown - 1]),
+                "trades": [{"side": t.side, "price": float(t.price)} for t in last],
+            },
+            "end": self.end_view(s) if done else None,
+        }
+        if seen_sd and not done:
+            dist = _distribution(s.kind, tuple(s.revealed), s.n)
+            out["dist"] = [[k, float(dist[k])] for k in sorted(dist)]
+        return out
+
+    def end_view(self, s: MarketState) -> dict[str, Any]:
+        """Where the P&L came from, the path through the game, and how your quotes
+        compare with the best width each round."""
+        settle = self.settle(s)
+        parts = {}
+        for key, group in (
+            ("all", s.trades),
+            ("noise", [t for t in s.trades if not t.informed]),
+            ("informed", [t for t in s.trades if t.informed]),
+        ):
+            b = bots.breakdown(group, settle)
+            parts[key] = {
+                "trades": len(group),
+                "spread": float(b.spread),
+                "adverse": float(b.adverse),
+                "luck": float(b.luck),
+                "total": float(b.total),
+            }
+        return {
+            "settle": float(settle),
+            "items": [contract.item_label(s.kind, v) for v in s.items],
+            "breakdown": parts,
+            "path": [{"position": 0, "mark": 0.0}]
+            + [{"position": pos, "mark": float(m)} for pos, m in s.path],
+            "curve": self.width_curve(replace(s, shown=0)),
+            "quotes": [self._quote_review(s, r, bid, ask) for r, bid, ask in s.quotes],
+        }
+
+    def _centred(self, s: MarketState, half: float) -> dict[str, float]:
+        f = float(self.fair(s))
+        return self.quote_economics(s, bots.price(f - half), bots.price(f + half))
+
+    def width_curve(self, s: MarketState, points: int = 41) -> dict[str, Any]:
+        """Expected profit per trader of a market fair ± h, for h from 0 to 1.2 sd."""
+        sd = self.sd(s)
+        rows = []
+        for i in range(points):
+            h = 1.2 * sd * i / (points - 1)
+            e = self._centred(s, h)
+            rows.append({"half": h, **e})
+        best = max(rows, key=lambda r: r["mixed"])
+        return {"sd": sd, "fair": float(self.fair(s)), "points": rows, "best": best}
+
+    def _quote_review(self, s: MarketState, r: int, bid: Fraction, ask: Fraction) -> dict[str, Any]:
+        at = replace(s, shown=r)
+        sd = self.sd(at)
+        grid = [self._centred(at, sd * i / 100)["mixed"] for i in range(121)]
+        best = max(range(121), key=lambda i: grid[i])
+        return {
+            "round": r,
+            "bid": float(bid),
+            "ask": float(ask),
+            "fair": float(self.fair(at)),
+            "half_sd": (float(ask) - float(bid)) / 2 / sd if sd else 0.0,
+            "mixed": self.quote_economics(at, bid, ask)["mixed"],
+            "best_half_sd": best / 100,
+            "best_mixed": grid[best],
+        }
 
     # --- text ------------------------------------------------------------------
 

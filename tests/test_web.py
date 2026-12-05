@@ -133,7 +133,7 @@ def test_check_needs_wheels():
 def test_pool_refuses_bad_requests():
     pool = SessionPool(None)
     with pytest.raises(ApiError, match="no web page"):
-        pool.start("market")  # no visuals yet (D-042)
+        pool.start("kelly")  # no visuals yet (D-042)
     with pytest.raises(ApiError, match="rounds"):
         pool.start("dice", options={"rounds": 0})
     with pytest.raises(ApiError, match="unknown or expired"):
@@ -203,6 +203,7 @@ def test_http_plays_a_whole_game(live):
         "blackjack",
         "backgammon",
         "poker",
+        "market",
     ]
     status, view, _ = call(
         live, "POST", "/api/sessions", {"game": "dice", "seed": 4, "options": {"rounds": 2}}
@@ -736,6 +737,100 @@ def test_poker_plays_the_same_through_the_pool_and_session():
         turns = direct.answer(text, 1.0)
         assert [t["score"]["points"] for t in view["revealed"]] == [t.score.points for t in turns]
     assert view["result"]["result"] == direct.finish().result
+
+
+# --- market making (9g) -------------------------------------------------------------------
+
+
+def mm_session(seed=2, **config):
+    return Session(get_module("market"), seed=seed, config=config)
+
+
+def mm_answer(s):
+    """Fair value right, everything else a guess; quotes one wide around fair value."""
+    q = s.question
+    f = float(s.module.fair(s.state))
+    if q.category == "quote":
+        s.answer((f - 0.5, f + 0.5), 1.0)
+    else:
+        s.answer(f if q.category == "fair-value" else 1.0, 1.0)
+
+
+def test_market_sends_fair_value_sd_and_mark_only_after_they_are_answered():
+    for kind in ("dice", "cards"):
+        s = mm_session(contract=kind)
+        while not s.done:
+            v = s.module.visual(s.state)
+            done = s.state.answered
+            assert (v["fair"] is not None) == ("fair-value" in done)
+            assert (v["sd"] is not None) == ("std-dev" in done)
+            assert (v["dist"] is not None) == ("std-dev" in done)
+            assert (v["mark"] is not None) == ("mark-to-market" in done)
+            if v["fair"] is not None:
+                assert v["ladder_centre"] == v["fair"]
+            mm_answer(s)
+
+
+def test_market_never_sends_hidden_items_or_who_was_informed_during_play():
+    s = mm_session(contract="cards", informed=0.5)
+    while not s.done:
+        v = s.module.visual(s.state)
+        assert len(v["revealed"]) == s.state.shown and v["end"] is None
+        text = json.dumps(jsonable(v), allow_nan=False)
+        assert '"informed":' not in text and "peek" not in text and "items" not in text
+        if v["last_round"]:
+            assert all(set(t) == {"side", "price"} for t in v["last_round"]["trades"])
+        mm_answer(s)
+
+
+def test_market_end_split_adds_up_and_the_path_ends_at_the_settled_pnl():
+    for seed in range(5):
+        s = mm_session(seed=seed, informed=0.4)
+        while not s.done:
+            mm_answer(s)
+        e = s.module.visual(s.state)["end"]
+        b = e["breakdown"]
+        total = s.module.result(s.state)
+        assert b["all"]["total"] == pytest.approx(total, abs=1e-9)
+        assert b["all"]["spread"] + b["all"]["adverse"] + b["all"]["luck"] == pytest.approx(total)
+        assert b["noise"]["total"] + b["informed"]["total"] == pytest.approx(total)
+        assert b["noise"]["trades"] + b["informed"]["trades"] == len(s.state.trades)
+        assert b["noise"]["adverse"] == 0
+        assert e["path"][0] == {"position": 0, "mark": 0.0}
+        assert e["path"][-1]["mark"] == pytest.approx(total)
+        assert e["path"][-1]["position"] == s.state.position
+        assert len(e["quotes"]) == s.state.n
+
+
+def test_market_best_width_is_half_an_sd_against_noise_only():
+    # With no informed traders the profit per trader is h(sd - h)/sd, best at h = sd/2.
+    s = mm_session(informed=0.0)
+    while not s.done:
+        mm_answer(s)
+    e = s.module.visual(s.state)["end"]
+    sd = e["curve"]["sd"]
+    for p in e["curve"]["points"]:
+        h = min(p["half"], sd)
+        assert p["mixed"] == pytest.approx(h * (sd - h) / sd, abs=1e-6)  # prices snap to 1/10000
+    for q in e["quotes"]:
+        assert q["best_half_sd"] == pytest.approx(0.5)
+        assert q["mixed"] <= q["best_mixed"] + 1e-12
+
+
+def test_market_plays_the_same_through_the_pool_and_session():
+    opts = {"contract": "cards", "informed": 0.5, "n": 3, "max_width": 1.5}
+    pool = SessionPool(None)
+    view = pool.start("market", seed=9, options=opts)
+    direct = Session(get_module("market"), seed=9, config=opts)
+    while not view["done"]:
+        q = direct.question
+        f = float(direct.module.fair(direct.state))
+        text = f"{f - 1} {f + 1}" if q.category == "quote" else str(round(f, 2))
+        view = pool.answer(view["id"], text, 1.0)
+        turns = direct.answer(parse_answer(q, text), 1.0)
+        assert [t["score"]["points"] for t in view["revealed"]] == [t.score.points for t in turns]
+    assert view["result"]["result"] == direct.finish().result
+    assert view["visual"]["end"]["breakdown"]["all"]["total"] == direct.module.result(direct.state)
 
 
 def test_every_module_the_page_imports_is_served(live):
