@@ -129,6 +129,42 @@ for a bet $`b`$ into a pot $`P`$.
 Settings: Kuhn, Leduc or spots, the bot (equilibrium, calling station or maniac) and the
 number of hands.
 
+## Market making
+
+The contract is the sum of some dice or cards, shown face down and turned over one per round.
+Each round you see your position against the limit, your cash, and what happened last round:
+how many lots you bought and sold, and at what prices. Who was informed is not shown until
+the game ends.
+
+Fair value, the standard deviation and your marked P&L are asked every round, so each one
+appears on the page only after you have answered it that round. Once the sd is answered the
+page draws the exact distribution of the final sum with fair value marked. The first-round
+binary question is asked before any of this, so the chart never gives its answer away.
+
+You quote on a price ladder centred on fair value. Click a price for the bid, then a higher
+one for the ask; the band between them shades in and the width is checked against the
+round's limit. Typing the two prices still works. A wide market (cards allow up to 2 sd)
+uses whole-point steps so the ladder stays about twenty rows tall.
+
+When the game ends the page shows three things, all computed by the engine:
+
+- **Where the P&L came from.** Each trade's P&L splits exactly as
+  ```math
+  s(S - p) = s(F - p) + s(G - F) + s(S - G),
+  ```
+  spread plus adverse selection plus luck, shown as bars and split again by noise and
+  informed traders.
+- **Width against profit.** Expected profit per trader for a market $`F \pm h`$ in the
+  opening round, for noise traders, informed traders and the mix. With no informed traders
+  this is $`h(\sigma - h)/\sigma`$, best at $`h = \sigma/2`$; informed traders push the best
+  width out. Your opening quote is marked, and a table compares each round's quote with the
+  best centred width that round (found on a grid of 0.01 sd).
+- **Position and P&L by round.** Position after each round's trades and P&L marked at the
+  fair value after each reveal. The last point is the settled P&L.
+
+Settings: dice or cards, the informed share, traders per round, the number of items, the
+position limit and the largest width in sd.
+
 ## Scoring is the same everywhere
 
 Answers are sent as the text you typed and parsed on the server by the terminal's own

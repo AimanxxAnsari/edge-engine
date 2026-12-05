@@ -36,7 +36,7 @@ HOST = "127.0.0.1"  # never anything wider: there are no accounts
 DEFAULT_PORT = 8765
 # Games that have their own page. D-042: no text-only web version, so the others are
 # added one milestone at a time as their visuals are built.
-WEB_GAMES: tuple[str, ...] = ("dice", "chess", "blackjack", "backgammon", "poker")
+WEB_GAMES: tuple[str, ...] = ("dice", "chess", "blackjack", "backgammon", "poker", "market")
 MAX_SESSIONS = 20
 MAX_BODY = 64 * 1024
 MAX_SECONDS = 24 * 3600.0

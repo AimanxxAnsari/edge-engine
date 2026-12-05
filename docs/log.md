@@ -738,3 +738,27 @@ Checks in a real browser (headless Chrome, not in CI): every game played through
 ## 2026-11-29 - CLAUDE.md kept local
 
 **[DECISION] D-057: `CLAUDE.md` is no longer tracked.** It holds instructions for Claude Code on this machine and is now listed in `.gitignore`. The `local-brain/` rule (D-001) is unchanged: `.gitignore` and the `githooks/` hooks still enforce it. Earlier commits still contain the file; history was not rewritten.
+
+
+---
+
+## 2026-12-05 - Phase 9g: market making page
+
+The market making game gets its page. Choices made with the user before building: a price ladder for quoting, the live numbers shown only once answered, three end-of-game charts (P&L split, width against profit, position and P&L path), and every game option on the start screen.
+
+**[DECISION] D-058: each number appears only after its question is answered that round.** Fair value, sd and the marked P&L are asked every round, so `MarketState.answered` records which categories have been answered since the last reveal and `visual` sends each one only after its answer. The exact distribution of the sum waits for the sd answer, since its spread gives the sd away. During play the page gets the side and price of last round's trades but never which traders were informed or what they saw; the hidden items are never sent. The ladder is centred on fair value, which by then has been answered.
+
+**[DECISION] D-059: quotes go in on a price ladder, with typing kept.** Click a bid, then a higher ask; the band between shades in and the width is checked against the round's limit. The ladder submits through the same picture-answer path chess and backgammon use, so training wheels still check the quote first. Steps are 0.5, or 1 when the widest allowed market is large (cards), so the ladder stays about twenty rows. Rejected: two number boxes alone (no picture of width) and centre plus width sliders (you never name prices, as you would in an interview).
+
+**[DECISION] D-060: the end-of-game numbers come from the engine.** `end_view` returns the exact split (spread, adverse selection, luck) overall and by trader type, the position and marked P&L after each round, the expected profit per trader against half-width for the opening round (`quote_economics` on centred markets from 0 to 1.2 sd), and for each round's quote its expected profit next to the best centred width on a 0.01 sd grid. The page only draws these.
+
+**[WORK] 9g built.** `MarketMaking.visual`, `end_view`, `width_curve`, `_quote_review`; the state now keeps `answered`, `quotes` and `path`; the card distribution is cached because the page redraws often. `static/market.js` holds the board, the ladder and the charts (hand-drawn SVG, end labels with a colour stroke so each line is named where lines meet, hover titles on the marks). The start screen gained decimal options (`type: "float"`). 415 tests pass with `--runslow` (5 new); ruff clean.
+
+Checks:
+- **Hidden until answered:** over whole dice and card games, fair value, sd, the distribution and the mark are present exactly when answered this round; nothing in the visual names informed traders, their peeks or the hidden items.
+- **Exact split:** spread + adverse + luck equals the settled P&L, noise plus informed equals the total, noise adverse selection is zero, and the path ends at the settled P&L.
+- **Known answer:** with no informed traders every curve point equals $h(\sigma - h)/\sigma$ (to 1e-6, since prices snap to fractions with denominator at most 10,000) and the best half-width is 0.50 sd in every round.
+- **Same play:** a three-card game through the pool and `Session` gives the same scores, result and split.
+- **In a real browser** (headless Chrome over its debugging protocol, not in CI): dice and card games played through the ladder at desktop and phone width, light and dark; no script errors and no sideways scrolling.
+
+*Found while trying it:* the card ladder ran to 37 rows (now whole-point steps); the three curve labels piled up where the lines meet (now each label carries its line's colour); the paired charts were unreadable on a phone (charts now draw in a narrower box there); position ticks showed fractions (now whole numbers); a missing space in "sold2".
