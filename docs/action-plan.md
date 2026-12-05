@@ -210,7 +210,7 @@ Status (5 Dec 2026): 9a done (PR #13); 9b done (PR #14); 9c chess done (PR #15);
 - [ ] A page for every other game (9c onwards)
 - [x] docs/ explainer (`docs/phase-9-web.md`)
 - [x] Pushed (local-brain check passed)
-- [x] Teaching PDF in local-brain/pdfs/ (9b, 9c, 9d, 9e, 9f; 9g to do)
+- [x] Teaching PDF in local-brain/pdfs/ (9b, 9c, 9d, 9e, 9f, 9g)
 - [x] Work-log entry in docs/log.md (9b, 9c, 9d, 9e, 9f, 9g)
 
 ---
