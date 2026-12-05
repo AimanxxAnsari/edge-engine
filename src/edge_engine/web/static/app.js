@@ -8,11 +8,12 @@ import blackjack from "./blackjack.js";
 import backgammon from "./backgammon.js";
 import poker from "./poker.js";
 import market from "./market.js";
+import kelly from "./kelly.js";
 
 // A game without an entry has no web page yet (D-042). `screen`: also show the game's
 // terminal text (chess draws its own board instead). `boardAnswers`: decisions are made
 // by clicking the picture, with a text box as the fallback.
-const GAMES = { dice, chess, blackjack, backgammon, poker, market };
+const GAMES = { dice, chess, blackjack, backgammon, poker, market, kelly };
 
 function Timer({ start, target }) {
   const [now, setNow] = useState(performance.now());
@@ -192,12 +193,12 @@ function Reveals({ batches }) {
     </div>`;
 }
 
-function Summary({ result, onBack, onAgain }) {
+function Summary({ result, onBack, onAgain, showText = true }) {
   return html`
     <div class="panel">
       <h2>${result.completed ? "Session finished" : "Session stopped early"}</h2>
       <p>${result.answers} answers, ${fmtPoints(result.points)} points out of ${result.answers}.</p>
-      ${result.summary && html`<p class="muted pre">${result.summary}</p>`}
+      ${showText && result.summary && html`<p class="muted pre">${result.summary}</p>`}
       <div class="row">
         <button class="primary" onClick=${onAgain}>Play again</button>
         <button onClick=${onBack}>All games</button>
@@ -279,7 +280,8 @@ function Play({ view, batches, revealedIds, onAnswer, onCheck, onQuit, onBack, o
     <${game.Visual} view=${view} revealedIds=${revealedIds} revealed=${batches.flat()}
       onMove=${onPicture} />
     ${view.done
-      ? html`<${Summary} result=${view.result} onBack=${onBack} onAgain=${onAgain} />`
+      ? html`<${Summary} result=${view.result} onBack=${onBack} onAgain=${onAgain}
+          showText=${game.summaryText !== false} />`
       : html`
         ${game.screen && view.screen && html`<p class="pre">${view.screen}</p>`}
         <${QuestionCard} key=${cardKey} cardKey=${cardKey} view=${view}

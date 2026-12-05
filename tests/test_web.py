@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import http.client
 import json
+import math
 import re
 import threading
+from dataclasses import replace
 
 import pytest
 
@@ -133,7 +135,7 @@ def test_check_needs_wheels():
 def test_pool_refuses_bad_requests():
     pool = SessionPool(None)
     with pytest.raises(ApiError, match="no web page"):
-        pool.start("kelly")  # no visuals yet (D-042)
+        pool.start("mental")  # no visuals yet (D-042)
     with pytest.raises(ApiError, match="rounds"):
         pool.start("dice", options={"rounds": 0})
     with pytest.raises(ApiError, match="unknown or expired"):
@@ -204,6 +206,7 @@ def test_http_plays_a_whole_game(live):
         "backgammon",
         "poker",
         "market",
+        "kelly",
     ]
     status, view, _ = call(
         live, "POST", "/api/sessions", {"game": "dice", "seed": 4, "options": {"rounds": 2}}
@@ -831,6 +834,121 @@ def test_market_plays_the_same_through_the_pool_and_session():
         assert [t["score"]["points"] for t in view["revealed"]] == [t.score.points for t in turns]
     assert view["result"]["result"] == direct.finish().result
     assert view["visual"]["end"]["breakdown"]["all"]["total"] == direct.module.result(direct.state)
+
+
+# --- coin flip with an edge (9h) ---------------------------------------------------------
+
+
+def kc_answer(s, fraction=0.15):
+    q = s.question
+    if q.category == "kelly-bet":
+        s.answer(round(fraction * s.state.wealth_c / 100, 2), 1.0)
+    else:
+        s.answer(0.2 if q.category == "kelly-fraction" else 0.5, 1.0)
+
+
+def test_kelly_growth_curve_waits_for_the_kelly_answer_in_classic_mode():
+    s = Session(get_module("kelly"), seed=3, config={"flips": 5})
+    assert s.question.category == "kelly-fraction"
+    assert s.module.visual(s.state)["curve"] is None
+    kc_answer(s)
+    while not s.done:
+        v = s.module.visual(s.state)
+        assert v["curve"] is not None and v["p"] == 0.6
+        kc_answer(s)
+
+
+def test_kelly_unknown_mode_hides_the_curve_the_bias_and_the_other_strategies():
+    s = Session(get_module("kelly"), seed=3, config={"mode": "unknown", "flips": 25})
+    while not s.done:
+        v = s.module.visual(s.state)
+        assert v["curve"] is None and v["p"] is None and list(v["paths"]) == ["you"]
+        kc_answer(s)
+    v = s.module.visual(s.state)
+    assert set(v["paths"]) > {"you"} and v["p"] == s.state.p
+    post = v["end"]["posterior"]
+    last = post["curves"][-1]
+    assert last["flips"] == 25 and last["heads"] == s.state.heads
+    assert last["mean"] == pytest.approx(s.module.believed_p(s.state))
+
+
+def test_kelly_wheels_draw_the_curve_from_the_posterior_in_unknown_mode():
+    s = Session(get_module("kelly"), seed=3, config={"mode": "unknown", "flips": 12}, wheels=True)
+    for _ in range(12):
+        v = s.module.visual(s.state)
+        c = v["curve"]
+        pb = s.module.believed_p(s.state)
+        assert c["p"] == pytest.approx(pb) and c["kelly"] == pytest.approx(abs(2 * pb - 1))
+        kc_answer(s)
+
+
+def test_kelly_curve_peaks_at_two_p_minus_one():
+    s = Session(get_module("kelly"), seed=1, config={"wheels": True})
+    c = s.module.growth_curve(s.state, points=201)
+    best = max(c["points"], key=lambda r: r[1])
+    assert best[0] == pytest.approx(0.2, abs=0.5 / 200)
+    assert c["kelly_growth"] == pytest.approx(0.6 * math.log(1.2) + 0.4 * math.log(0.8))
+    z = c["zero_growth"]  # where betting more starts to shrink you, just below 2f*
+    assert 0.2 < z < 0.4
+    assert 0.6 * math.log1p(z) + 0.4 * math.log1p(-z) == pytest.approx(0, abs=1e-9)
+
+
+def test_kelly_paths_follow_every_bankroll_on_the_same_flips():
+    s = Session(get_module("kelly"), seed=8, config={"flips": 20, "cap": 60})
+    while not s.done:
+        kc_answer(s, 0.3)
+        st = s.state
+        assert len(st.paths["you"]) == st.flip + 1 and st.paths["you"][-1] == st.wealth_c
+        for name, w in st.shadows.items():
+            assert st.paths[name][-1] == w
+        assert len(st.outcomes) == st.flip and sum(st.outcomes) == st.heads
+
+
+def test_kelly_end_table_reproduces_the_300_flip_numbers():
+    s = Session(get_module("kelly"), seed=2, config={"flips": 300})
+    s.state = replace(s.state, fractions=(0.2,), flip=300)
+    e = s.module.end_view(s.state)
+    rows = {r["name"]: r for r in e["table"]}
+    assert rows["Kelly"]["median"] == pytest.approx(10_504, rel=1e-3)
+    assert rows["double Kelly"]["median"] == pytest.approx(12.0, rel=0.05)
+    assert rows["Kelly"]["below"] == pytest.approx(0.044, abs=0.002)
+    assert rows["Kelly"]["mean"] == pytest.approx(25 * 1.04**300, rel=1e-9)
+    fan = e["fan"]
+    assert len(fan["bands"]) == 301 and fan["bands"][0] == [25.0] * 5
+    assert all(b == sorted(b) for b in fan["bands"])
+    assert fan["kelly_median"][-1] == pytest.approx(rows["Kelly"]["median"])
+
+
+def test_kelly_fan_is_the_same_every_time_and_never_moves_the_flips():
+    def play(look):
+        s = Session(get_module("kelly"), seed=4, config={"flips": 15})
+        fans = []
+        while not s.done:
+            if look:
+                s.module.visual(s.state)
+            kc_answer(s)
+        fans = [s.module.visual(s.state)["end"]["fan"] for _ in range(2)]
+        return s.finish(), fans
+
+    quiet, _ = play(False)
+    looked, fans = play(True)
+    assert quiet.result == looked.result and quiet.summary == looked.summary
+    assert fans[0] == fans[1]
+
+
+def test_kelly_plays_the_same_through_the_pool_and_session():
+    opts = {"mode": "unknown", "flips": 20, "start": 40.0}
+    pool = SessionPool(None)
+    view = pool.start("kelly", seed=6, options=opts)
+    direct = Session(get_module("kelly"), seed=6, config=opts)
+    while not view["done"]:
+        q = direct.question
+        text = "10%" if q.category == "kelly-bet" else "0.55"
+        view = pool.answer(view["id"], text, 1.0)
+        turns = direct.answer(parse_answer(q, text), 1.0)
+        assert [t["score"]["points"] for t in view["revealed"]] == [t.score.points for t in turns]
+    assert view["result"]["result"] == direct.finish().result
+    json.dumps(view, allow_nan=False)
 
 
 def test_every_module_the_page_imports_is_served(live):

@@ -39,6 +39,7 @@
   --s1: #2a78d6;
   --s2: #eb6834;
   --s3: #1baf7a;
+  --s4: #eda100;
   --radius: 10px;
   color-scheme: light;
 }
@@ -48,6 +49,7 @@
     --s1: #3987e5;
     --s2: #d95926;
     --s3: #199e70;
+    --s4: #c98500;
     --bg: #161615;
     --panel: #212120;
     --ink: #ecebe6;
@@ -374,3 +376,19 @@ kbd {
   .mm-table { font-size: 0.8rem; }
   .mm-table th, .mm-table td { padding: 3px 3px; }
 }
+
+/* Coin flip with an edge (9h) */
+.mm-line.s4, .mm-dot.s4 { stroke: var(--s4); }
+.mm-band.light { fill: var(--s1); opacity: 0.16; }
+.mm-band.dark { fill: var(--s1); opacity: 0.32; }
+.coin circle { fill: var(--hit); stroke: var(--accent); stroke-width: 2.5; }
+.coin text { fill: var(--hit-ink); font-weight: 700; font-size: 22px; }
+.coin.tails circle { fill: var(--panel); stroke: var(--muted); }
+.coin.tails text { fill: var(--muted); }
+.kc-top { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 8px 0; }
+.kc-bank { display: flex; flex-direction: column; gap: 2px; min-width: 9rem; }
+.kc-bank strong { font-size: 1.8rem; font-variant-numeric: tabular-nums; }
+.kc-coins { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.kc-slider { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.kc-slider input { width: 100%; }
+.kc-scroll { overflow-x: auto; }

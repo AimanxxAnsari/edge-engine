@@ -762,3 +762,30 @@ Checks:
 - **In a real browser** (headless Chrome over its debugging protocol, not in CI): dice and card games played through the ladder at desktop and phone width, light and dark; no script errors and no sideways scrolling.
 
 *Found while trying it:* the card ladder ran to 37 rows (now whole-point steps); the three curve labels piled up where the lines meet (now each label carries its line's colour); the paired charts were unreadable on a phone (charts now draw in a narrower box there); position ticks showed fractions (now whole numbers); a missing space in "sold2".
+
+
+---
+
+## 2026-12-05 - Phase 9h: coin flip page
+
+The Kelly game gets its page. Choices made with the user before building: a fraction slider with a side, the growth curve only once the Kelly fraction is known, the comparison strategies live in classic mode only, and four end views (same-flips race, fan chart, mean against median, posterior).
+
+**[DECISION] D-061: the growth curve is drawn only once the Kelly fraction is known.** Each flip asks for your bet, and the truth is the Kelly bet; the curve $g(f)$ peaks exactly there. In classic mode the opening question asks for $f^* = 2p - 1$ and reveals it, so `KellyState.known` turns on and the curve is sent from then on. In the unknown-bias mode the fraction changes with the posterior every flip, so the curve comes only with training wheels (`wheels` in the config, as blackjack and backgammon do).
+
+**[DECISION] D-062: in the unknown-bias mode the comparison strategies wait for the end.** The Bayes-Kelly bankroll moves by its fraction each flip, which would show how far the posterior has moved, and every tenth flip asks for that estimate. During play the page gets only your own path; the bias, the other paths and the posterior come with the end of the game. Classic mode shows them live, since its fraction is already known.
+
+**[DECISION] D-063: the fan chart uses a seed made from the game, not the game's random stream.** The page asks for the end view more than once, and the old summary drew its fan from the game's own generator. Now `_fan_seed` hashes the bias, length, start and the flips that happened, and `_fan_paths` (cached) simulates from that. The page and the terminal summary show the same runs, the chart never changes on a refresh, and looking at the page never moves the flips (tested).
+
+**[DECISION] D-064: one shared chart module.** `static/charts.js` now holds the axes, the line chart, shaded bands, reference lines and a log scale; the market page imports it too. The right margin grows with the longest end label, and end labels are pushed back inside the plot when several lines end low.
+
+**[WORK] 9h built.** `CoinFlip.visual`, `growth_curve`, `end_view`, `_posterior_view`; the state keeps every bankroll path, the flips and whether the fraction is known. `static/kelly.js` holds the coin, the race, the bet slip and the end views. A game entry can set `summaryText: false` when its page draws everything the terminal summary prints (Kelly's summary includes a text fan chart that does not render as text in the browser). 423 tests pass with `--runslow` (8 new); ruff clean.
+
+Checks:
+- **Hidden until known:** in classic mode the curve is absent before the Kelly answer and present after; in the unknown-bias mode the curve, the bias and the other strategies are absent all game without wheels; with wheels the curve's fraction is $|2m - 1|$ for the posterior mean $m$.
+- **Known answers:** the curve peaks at 0.2 for $p = 0.6$ with growth $0.6\ln 1.2 + 0.4\ln 0.8$, and $g = 0$ at the zero-growth fraction; over 300 flips from \$25 the table gives Kelly's median \$10,504, double Kelly's about \$12, Kelly's chance of ending below the start 4.4% and its mean $25 \times 1.04^{300}$, matching the Phase 2 explainer.
+- **Paths:** every strategy's path ends at its bankroll after every flip, with a cap.
+- **Fan:** identical on repeated views; a game played while the page is viewed gives the same result and summary as one that is not.
+- **Same play:** an unknown-bias game through the pool and `Session` gives the same scores and result.
+- **In a real browser** (headless Chrome, not in CI): classic and unknown-bias games through the slider at desktop and phone width, light and dark; no script errors and no sideways scrolling.
+
+*Found while trying it:* end labels were cut off (the margin now fits the longest), the flip axis showed half flips, axis money labels were too long, the posterior labels ran off the bottom, the oracle's long name squeezed the race, and the terminal's text fan chart was mangled on the page (now left out there).
