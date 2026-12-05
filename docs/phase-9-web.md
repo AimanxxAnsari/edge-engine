@@ -165,6 +165,46 @@ When the game ends the page shows three things, all computed by the engine:
 Settings: dice or cards, the informed share, traders per round, the number of items, the
 position limit and the largest width in sd.
 
+## Coin flip with an edge
+
+You see the coin, your bankroll and the last dozen flips. You bet with a heads or tails
+button and a slider for the fraction of your bankroll, with quick buttons for 5% to all of
+it; the dollar amount updates as you drag. Typing `5`, `-5` or `20%` still works.
+
+Every flip asks for your bet, and its true answer is the Kelly bet. The growth curve
+
+```math
+g(f) = p \ln(1 + f) + (1 - p) \ln(1 - f)
+```
+
+peaks exactly at that answer, so the page draws it only once the fraction is known: in
+classic mode after the opening Kelly question (the fraction is fixed for the whole game), and
+in the unknown-bias mode only with training wheels, where it is drawn from the posterior mean
+and moves every flip. Your slider position is marked on it, with the Kelly fraction and the
+fraction where growth turns negative.
+
+In classic mode a log-scale chart races your bankroll against Kelly, half Kelly and double
+Kelly on the same flips. In the unknown-bias mode only your line is shown during play: the
+Bayes-Kelly line's moves would show how far the posterior has moved, which the estimate
+question asks. The bias itself is shown only at the end.
+
+At the end:
+
+- **Same-flips race** of every strategy over the whole game.
+- **Fan chart**: 1,000 simulated runs at your average fraction, with the middle 50% and 90%
+  bands and the median, against Kelly's exact median. The runs use a seed made from the game
+  itself, so the chart is the same each time and never touches the game's own flips; the
+  terminal summary uses the same runs.
+- **Mean against median**, exact over the game's length for your fraction and half, full and
+  double Kelly: $`\mathbb{E}[W_n] = W_0(1 + f(2p - 1))^n`$, the median from the median number
+  of heads, and the chance of ending below the start. In the unknown-bias mode these rows use
+  the true bias.
+- **Posterior** (unknown-bias mode): the $`\mathrm{Beta}(a + h, b + t)`$ density at the start,
+  after 10 flips, halfway and at the end, with the true bias marked.
+
+Settings: classic or unknown bias, the chance of heads (classic), flips, the starting bankroll
+and an optional cap.
+
 ## Scoring is the same everywhere
 
 Answers are sent as the text you typed and parsed on the server by the terminal's own

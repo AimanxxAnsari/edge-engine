@@ -198,7 +198,7 @@ A local web front end beside the terminal games (D-040, D-042, D-044): `edge-eng
 
 **Done when:** every game has its own page; the web app plays exactly like `Session` for the same seed and answers (tested); nothing the player is about to be asked is shown early; the server only answers localhost.
 
-Status (5 Dec 2026): 9a done (PR #13); 9b done (PR #14); 9c chess done (PR #15); 9d blackjack done (PR #16); 9e backgammon done (PR #17); 9f poker done (PR #18); 9g market making done (branch `phase-9g-market`).
+Status (5 Dec 2026): 9a done (PR #13); 9b done (PR #14); 9c chess done (PR #15); 9d blackjack done (PR #16); 9e backgammon done (PR #17); 9f poker done (PR #18); 9g market making done (PR #21); 9h coin flip done (branch `phase-9h-kelly`).
 - [x] Design entry in docs/log.md (9a, 9b)
 - [x] Server, views and tests (9b)
 - [x] Dice page
@@ -207,11 +207,12 @@ Status (5 Dec 2026): 9a done (PR #13); 9b done (PR #14); 9c chess done (PR #15);
 - [x] Backgammon page (9e)
 - [x] Poker page (9f)
 - [x] Market making page (9g)
+- [x] Coin flip page (9h)
 - [ ] A page for every other game (9c onwards)
 - [x] docs/ explainer (`docs/phase-9-web.md`)
 - [x] Pushed (local-brain check passed)
-- [x] Teaching PDF in local-brain/pdfs/ (9b, 9c, 9d, 9e, 9f, 9g)
-- [x] Work-log entry in docs/log.md (9b, 9c, 9d, 9e, 9f, 9g)
+- [x] Teaching PDF in local-brain/pdfs/ (9b, 9c, 9d, 9e, 9f, 9g; 9h to do)
+- [x] Work-log entry in docs/log.md (9b, 9c, 9d, 9e, 9f, 9g, 9h)
 
 ---
 
