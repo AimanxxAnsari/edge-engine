@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import math
+import zlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import Any
 
 from ...core import GameModule, Kind, Question
@@ -32,6 +34,10 @@ class KellyState:
     fractions: tuple[float, ...] = ()  # your bets as signed fractions of bankroll
     shadows: dict[str, int] = field(default_factory=dict)  # strategy -> bankroll, cents
     last: str = ""  # what happened on the last flip
+    wheels: bool = False  # training wheels: the page may draw the growth curve
+    known: bool = False  # the Kelly fraction has been asked and revealed (classic)
+    paths: dict[str, tuple[int, ...]] = field(default_factory=dict)  # bankrolls, cents
+    outcomes: tuple[bool, ...] = ()  # True for heads
 
 
 def dollars(cents: float) -> str:
@@ -84,8 +90,14 @@ class CoinFlip(GameModule):
             start_c=start_c,
             cap_c=cap_c,
             wealth_c=start_c,
+            wheels=bool(config.get("wheels", False)),
         )
-        return replace(state, shadows={name: start_c for name in self._strategies(state)})
+        names = ["you", *self._strategies(state)]
+        return replace(
+            state,
+            shadows={name: start_c for name in self._strategies(state)},
+            paths={name: (start_c,) for name in names},
+        )
 
     # --- the truth: Kelly bets ---------------------------------------------
 
@@ -174,6 +186,11 @@ class CoinFlip(GameModule):
             bet_c=None,
             shadows=shadows,
             last=last,
+            paths={
+                name: path + ((wealth if name == "you" else shadows[name]),)
+                for name, path in state.paths.items()
+            },
+            outcomes=state.outcomes + (heads,),
         )
 
     def is_terminal(self, state: KellyState) -> bool:
@@ -308,12 +325,142 @@ class CoinFlip(GameModule):
         self, state: KellyState, question: Question, answer: Any, score: Score, seconds: float
     ) -> KellyState:
         """Record the bet (in cents); the next 'flip' settles it."""
+        if question.category == "kelly-fraction":
+            return replace(state, known=True)
         if question.category != "kelly-bet":
             return state
         bet = round(float(answer or 0) * 100)
         bet = max(-state.wealth_c, min(state.wealth_c, bet))
         fraction = bet / state.wealth_c if state.wealth_c else 0.0
         return replace(state, bet_c=bet, fractions=state.fractions + (fraction,))
+
+    # --- the web page ------------------------------------------------------
+
+    def _average_bet(self, state: KellyState) -> tuple[float, float, str] | None:
+        """Your average fraction as (fraction, chance it wins, side), or None."""
+        if not state.fractions:
+            return None
+        avg = sum(state.fractions) / len(state.fractions)
+        if avg >= 0:
+            return avg, state.p, "heads"
+        return -avg, 1 - state.p, "tails"
+
+    def growth_curve(self, state: KellyState, points: int = 61) -> dict[str, Any]:
+        """g(f) on the favoured side, for f from 0 to 2.5 times Kelly (at least 0.1)."""
+        pb = self.believed_p(state)
+        fav = max(pb, 1 - pb)
+        kelly = kmath.kelly_fraction(fav)
+        top = min(0.95, max(0.1, 2.5 * kelly))
+        rows = [top * i / (points - 1) for i in range(points)]
+        return {
+            "side": "heads" if pb >= 0.5 else "tails",
+            "p": pb,
+            "kelly": kelly,
+            "kelly_growth": kmath.growth_rate(kelly, fav),
+            "zero_growth": kmath.zero_growth_fraction(fav) if kelly > 0 else 0.0,
+            "points": [[f, kmath.growth_rate(f, fav)] for f in rows],
+        }
+
+    def visual(self, state: KellyState) -> dict[str, Any]:
+        """The table. The growth curve peaks at the Kelly bet, which every flip asks for,
+        so it is drawn only once the fraction is known: in classic mode after the opening
+        Kelly question, and otherwise only with training wheels. In unknown mode the
+        comparison strategies' bankrolls would give the posterior away, so only yours is
+        sent until the end."""
+        done = self.is_terminal(state)
+        classic = state.mode == "classic"
+        show_all = done or classic
+        out: dict[str, Any] = {
+            "mode": state.mode,
+            "flip": state.flip,
+            "flips": state.flips,
+            "start": state.start_c / 100,
+            "cap": None if state.cap_c is None else state.cap_c / 100,
+            "wealth": state.wealth_c / 100,
+            "heads": state.heads,
+            "tails": state.tails,
+            "outcomes": list(state.outcomes[-12:]),
+            "last": state.last,
+            "p": state.p if classic or done else None,
+            "paths": {
+                name: [c / 100 for c in path]
+                for name, path in state.paths.items()
+                if show_all or name == "you"
+            },
+            "curve": None,
+            "end": self.end_view(state) if done else None,
+        }
+        if not done and ((classic and state.known) or state.wheels):
+            out["curve"] = self.growth_curve(state)
+        return out
+
+    def end_view(self, state: KellyState) -> dict[str, Any]:
+        """The fan of simulated runs at your average bet, exact mean and median for
+        several fractions, and in unknown mode how the posterior narrowed."""
+        fav = max(state.p, 1 - state.p)
+        kelly = kmath.kelly_fraction(fav)
+        start = state.start_c / 100
+        n = state.flips
+        out: dict[str, Any] = {"fan": None, "table": [], "posterior": None}
+        avg = self._average_bet(state)
+        # In unknown mode these use the true bias: what you could have done knowing it.
+        tag = "" if state.mode == "classic" else " (true p)"
+        rows = [
+            (f"half Kelly{tag}", kelly / 2, fav),
+            (f"Kelly{tag}", kelly, fav),
+            (f"double Kelly{tag}", 2 * kelly, fav),
+        ]
+        if avg is not None:
+            rows.insert(0, (f"you ({avg[2]})", avg[0], avg[1]))
+        for name, f, p in rows:
+            ok = 0 <= f < 1
+            out["table"].append(
+                {
+                    "name": name,
+                    "fraction": f,
+                    "growth": kmath.growth_rate(f, p) if ok else None,
+                    "mean": kmath.mean_final_wealth(start, f, p, n) if ok else None,
+                    "median": kmath.median_final_wealth(start, f, p, n) if ok else None,
+                    "below": kmath.prob_below(1.0, f, p, n) if ok else None,
+                }
+            )
+        if avg is not None and 0 < avg[0] < 1:
+            f, p, side = avg
+            paths = _fan_paths(start, f, p, n, _fan_seed(state))
+            bands = []
+            for t in range(n + 1):
+                col = sorted(path[t] for path in paths)
+                bands.append([sim.quantile(col, q) for q in (0.05, 0.25, 0.5, 0.75, 0.95)])
+            out["fan"] = {
+                "fraction": f,
+                "side": side,
+                "runs": FAN_RUNS,
+                "bands": bands,
+                "kelly_median": [
+                    kmath.median_final_wealth(start, kelly, fav, t) for t in range(n + 1)
+                ],
+            }
+        if state.mode == "unknown":
+            out["posterior"] = self._posterior_view(state)
+        return out
+
+    def _posterior_view(self, state: KellyState) -> dict[str, Any]:
+        a, b = state.prior
+        n = len(state.outcomes)
+        marks = sorted({0, min(10, n), n // 2, n})
+        grid = [i / 200 for i in range(1, 200)]
+        curves = []
+        for k in marks:
+            h = sum(state.outcomes[:k])
+            curves.append(
+                {
+                    "flips": k,
+                    "heads": h,
+                    "mean": kmath.posterior_mean(a, b, h, k - h),
+                    "density": [[x, _beta_pdf(x, a + h, b + k - h)] for x in grid],
+                }
+            )
+        return {"prior": [a, b], "curves": curves, "true_p": state.p}
 
     # --- text --------------------------------------------------------------
 
@@ -391,8 +538,7 @@ class CoinFlip(GameModule):
             return ["", "You bet everything: one loss ends the game, so there is no fan chart."]
         if f == 0:
             return []
-        start = state.start_c / 100
-        paths = sim.simulate_paths(self.rng, start, f, p, state.flips, FAN_RUNS)
+        paths = _fan_paths(state.start_c / 100, f, p, state.flips, _fan_seed(state))
         side = "heads" if avg >= 0 else "tails"
         return [
             "",
@@ -404,3 +550,24 @@ class CoinFlip(GameModule):
             f"Growth per flip {growth_text(kmath.growth_rate(f, p))}, "
             f"Kelly {growth_text(self._best_growth(state.p))}.",
         ]
+
+
+def _beta_pdf(x: float, a: float, b: float) -> float:
+    """Beta(a, b) density, computed in log space so large counts do not overflow."""
+    log_norm = math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
+    return math.exp(log_norm + (a - 1) * math.log(x) + (b - 1) * math.log1p(-x))
+
+
+def _fan_seed(state: KellyState) -> int:
+    """A seed fixed by the game itself, so the fan is the same every time it is drawn and
+    the game's own random stream (the flips) is never touched."""
+    key = f"{state.p!r}|{state.flips}|{state.start_c}|" + "".join(
+        "HT"[not h] for h in state.outcomes
+    )
+    return zlib.crc32(key.encode())
+
+
+@lru_cache(maxsize=4)
+def _fan_paths(start: float, f: float, p: float, n: int, seed: int) -> list[list[float]]:
+    # The page and the terminal summary both draw this; simulate once.
+    return sim.simulate_paths(Rng(seed), start, f, p, n, FAN_RUNS)
