@@ -392,3 +392,43 @@ kbd {
 .kc-slider { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
 .kc-slider input { width: 100%; }
 .kc-scroll { overflow-x: auto; }
+
+/* Mental maths (9i) */
+.mt-weights { display: grid; gap: 4px; margin-top: 8px; }
+.mt-wrow { display: grid; grid-template-columns: 6.5rem 1fr 3rem; gap: 8px; align-items: center; font-size: 0.9rem; }
+.mt-wrow .pk-bar { height: 10px; }
+.mt-clock { display: grid; grid-template-columns: 1fr 3.5rem; gap: 10px; align-items: center; margin: 10px 0; }
+.mt-clock .pk-bar { height: 12px; }
+.pk-fill.low { background: var(--bad); }
+.mt-card { text-align: center; }
+.mt-form { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 8px 0 4px; }
+.mt-prompt { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mt-form input { font-size: 1.6rem; width: min(14rem, 100%); text-align: center; }
+.mt-ring .track { fill: none; stroke: var(--line); stroke-width: 4; }
+.mt-ring .fill { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
+.mt-ring.over .fill { stroke: var(--bad); }
+.mt-last { margin-top: 10px; padding: 8px 10px; border-left: 4px solid var(--line); text-align: left; }
+.mt-last.right { border-color: var(--good); }
+.mt-last.wrong { border-color: var(--bad); }
+button.link { background: none; border: none; color: var(--accent); padding: 0 6px; cursor: pointer; text-decoration: underline; }
+.mt-tcol { width: 30%; min-width: 7rem; }
+.mt-tbar { position: relative; height: 10px; margin-top: 4px; background: var(--line); border-radius: 4px; }
+.mt-tfill { height: 100%; background: var(--s1); border-radius: 4px; }
+.mt-tfill.over { background: var(--s2); }
+.mt-ttick { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+.mt-mark.right { fill: var(--good); }
+.mt-mark.wrong path { stroke: var(--bad); stroke-width: 2.5; }
+.mt-mark.skipped { fill: none; stroke: var(--muted); stroke-width: 2; }
+.mt-target { stroke: var(--ink); stroke-width: 1.5; opacity: 0.6; }
+.mt-legend { gap: 14px; font-size: 0.9rem; }
+.mt-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.mt-swatch { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+.mt-swatch.start, .mt-sbar.start { background: var(--line); }
+.mt-swatch.end, .mt-sbar.end { background: var(--s1); }
+.mt-shift { display: grid; grid-template-columns: 6.5rem 1fr 6.5rem; gap: 8px; align-items: center; margin: 6px 0; }
+.mt-sbar { height: 8px; border-radius: 0 3px 3px 0; margin: 2px 0; }
+fieldset.multi { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+fieldset.multi legend { color: var(--muted); padding: 0 4px; }
+@media (max-width: 640px) {
+  .mt-prompt { font-size: 1.5rem; }
+}
