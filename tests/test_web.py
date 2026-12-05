@@ -1061,6 +1061,78 @@ def test_mental_plays_the_same_through_the_pool_and_session():
     assert view["result"]["result"] == direct.finish().result
 
 
+# --- chess takebacks --------------------------------------------------------------------------
+
+
+def test_chess_takeback_restores_the_position_and_keeps_the_score():
+    s = Session(get_module("chess"), seed=1, config={"depth": 1, "score_depth": 1})
+    start_fen, start_history = s.state.board.fen(), list(s.state.board.history)
+    first = s.question
+    s.answer(first.choices[0], 1.0)
+    s.answer(s.question.choices[0], 1.0)
+    assert len(s.out.turns) == 2
+    s.undo()
+    s.undo()
+    st = s.state
+    assert st.board.fen() == start_fen and st.board.history == start_history
+    assert s.question.choices == first.choices
+    assert st.takebacks == 2 and len(s.out.turns) == 2  # both answers still count
+    v = s.module.visual(st)
+    assert [r["taken"] for r in v["review"]] == [True, True]
+    assert v["can_undo"] is False
+    with pytest.raises(ValueError, match="nothing to take back"):
+        s.undo()
+    s.answer(first.choices[-1], 1.0)  # play on from the old position
+    assert s.state.sans[0] == first.choices[-1]
+    assert "took back 2 moves" in s.finish().summary
+
+
+def test_takebacks_are_chess_play_only_and_need_a_live_game():
+    pool = SessionPool(None)
+    for game, opts in (("chess", {"mode": "drills"}), ("dice", {})):
+        v = pool.start(game, seed=1, options=opts)
+        with pytest.raises(ApiError, match="take back"):
+            pool.undo(v["id"])
+    v = pool.start("chess", seed=1, options={"depth": 1})
+    with pytest.raises(ApiError, match="take back"):
+        pool.undo(v["id"])  # no move of yours yet
+    v = pool.answer(v["id"], v["question"]["choices"][0], 1.0)
+    assert v["visual"]["can_undo"] is True
+    v = pool.undo(v["id"])
+    assert v["visual"]["takebacks"] == 1 and v["answered"] == 1
+    v = pool.quit(v["id"])
+    with pytest.raises(ApiError, match="take back"):
+        pool.undo(v["id"])
+
+
+def test_http_takeback(live):
+    status, v, _ = call(
+        live, "POST", "/api/sessions", {"game": "chess", "seed": 2, "options": {"depth": 1}}
+    )
+    sid = v["id"]
+    status, v, _ = call(
+        live,
+        "POST",
+        f"/api/sessions/{sid}/answer",
+        {"text": v["question"]["choices"][0], "seconds": 1},
+    )
+    status, v, _ = call(live, "POST", f"/api/sessions/{sid}/undo", {})
+    assert status == 200 and v["visual"]["takebacks"] == 1
+    status, v, _ = call(live, "POST", f"/api/sessions/{sid}/undo", {})
+    assert status == 409
+
+
+def test_the_fonts_ship_with_the_app(live):
+    # The page's fonts are served by the app itself, so the strict security policy holds.
+    css = call(live, "GET", "/static/style.css")[1].decode()
+    fonts = re.findall(r'url\("/static/([\w-]+\.woff2)"\)', css)
+    assert len(fonts) == 5
+    for name in fonts:
+        status, body, res = call(live, "GET", f"/static/{name}")
+        assert status == 200 and res.getheader("Content-Type") == "font/woff2"
+        assert body[:4] == b"wOF2"
+
+
 def test_every_module_the_page_imports_is_served(live):
     # app.js loads the games as ES modules; a missing file would only fail in the browser.
     seen, todo = set(), ["app.js"]

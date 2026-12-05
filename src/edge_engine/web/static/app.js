@@ -10,6 +10,7 @@ import poker from "./poker.js";
 import market from "./market.js";
 import kelly from "./kelly.js";
 import mental from "./mental.js";
+import { Emblem, TEACHES, SHELVES, Wordmark } from "./catalogue.js";
 
 // A game without an entry has no web page yet (D-042). `screen`: also show the game's
 // terminal text (chess draws its own board instead). `boardAnswers`: decisions are made
@@ -94,7 +95,7 @@ function AnswerInput({ q, value, setValue, onSubmit, busy, boardAnswers }) {
   </form>`;
 }
 
-function QuestionCard({ view, cardKey, boardAnswers, pending, onAnswer, onCheck }) {
+function QuestionCard({ view, cardKey, boardAnswers, pending, onAnswer, onCheck, onUndo }) {
   const q = view.question;
   const [value, setValue] = useState(q.kind === "interval" ? " " : "");
   const [error, setError] = useState("");
@@ -140,7 +141,7 @@ function QuestionCard({ view, cardKey, boardAnswers, pending, onAnswer, onCheck 
     ${view.aid && html`<${AidPanel} aid=${view.aid} />`}
     <div class="panel">
       <div class="row spread">
-        <span class="badge">${q.kind}</span>
+        <span class="badge">${q.category.replace(/-/g, " ")}</span>
         <${Timer} start=${start.current} target=${q.kind === "speed" ? q.target_seconds : null} />
       </div>
       <p class="prompt">${shortPrompt(q.prompt)}</p>
@@ -158,7 +159,11 @@ function QuestionCard({ view, cardKey, boardAnswers, pending, onAnswer, onCheck 
         : html`<${AnswerInput} q=${q} value=${value} setValue=${setValue} onSubmit=${submit}
             busy=${busy} boardAnswers=${boardAnswers} />`}
       ${busy && !check && html`<p class="muted">Thinking...</p>`}
-      ${q.skippable && !check && html`<p><button disabled=${busy} onClick=${() => send("skip")}>Skip</button></p>`}
+      ${!check && (q.skippable || onUndo) && html`<div class="row">
+        ${q.skippable && html`<button class="quiet" disabled=${busy} onClick=${() => send("skip")}>Skip</button>`}
+        ${onUndo && html`<button class="quiet" disabled=${busy} onClick=${onUndo}
+          title="Take back your last move and the reply. It still counts in your score.">Take back</button>`}
+      </div>`}
       ${error && html`<p class="error" role="alert">${error}</p>`}
     </div>`;
 }
@@ -171,7 +176,7 @@ function Reveal({ turn }) {
   const prompt = shortPrompt(turn.prompt);
   return html`
     <div class=${"reveal " + cls}>
-      <p><strong>${prompt}</strong></p>
+      <p>${right !== null && html`<span class="verdict">${right ? "Right" : "Wrong"}</span>`}<strong>${prompt}</strong></p>
       <p>You: ${turn.answer} · ${turn.kind === "decision" ? "Best" : "Truth"}: ${turn.truth} · Points: ${fmtPoints(turn.score.points)}
         ${turn.kind === "speed" ? ` · ${turn.seconds} s` : ""}</p>
       <p class="muted">${turn.explanation}</p>
@@ -235,6 +240,7 @@ function Option({ spec, value, onChange }) {
 function GameCard({ game, wheels, seed, onStart }) {
   const specs = (GAMES[game.name] || {}).options || [];
   const [values, setValues] = useState(Object.fromEntries(specs.map((s) => [s.key, s.value])));
+  const [open, setOpen] = useState(false);
   function start() {
     const options = {};
     for (const s of specs) {
@@ -248,36 +254,66 @@ function GameCard({ game, wheels, seed, onStart }) {
     onStart({ game: game.name, wheels, seed: Number.isFinite(n) ? n : null, options });
   }
   return html`
-    <div class="panel game-card">
-      <strong>${game.title}</strong>
-      ${specs.map((s) => html`<${Option} key=${s.key} spec=${s} value=${values[s.key]}
-        onChange=${(v) => setValues({ ...values, [s.key]: v })} />`)}
-      <button class="primary" onClick=${start}>Play</button>
-    </div>`;
+    <article class="panel game-card">
+      <${Emblem} name=${game.name} />
+      <h3>${game.title}</h3>
+      <p class="teaches">${TEACHES[game.name] || ""}</p>
+      <div class="actions">
+        <button class="primary" onClick=${start}>Play</button>
+        ${specs.length > 0 && html`<button class="quiet" aria-expanded=${open}
+          onClick=${() => setOpen(!open)}>${open ? "Hide settings" : "Settings"}</button>`}
+      </div>
+      ${open && html`<div class="settings">
+        ${specs.map((s) => html`<${Option} key=${s.key} spec=${s} value=${values[s.key]}
+          onChange=${(v) => setValues({ ...values, [s.key]: v })} />`)}
+      </div>`}
+    </article>`;
+}
+
+// The bar across the top of every screen: the wordmark, then the game and its figures.
+function Desk({ onHome, title, figures = [], children }) {
+  return html`<header class=${"desk" + (title ? " has-title" : "")}>
+    <button class="wordmark" onClick=${onHome} aria-label="Edge Engine, all games"><${Wordmark} /><span class="wordmark-text">Edge Engine</span></button>
+    ${title && html`<span class="desk-title">${title}</span>`}
+    ${figures.length > 0 && html`<div class="figures">
+      ${figures.map((f) => html`<div key=${f.label} class="figure"><strong>${f.value}</strong><span>${f.label}</span></div>`)}
+    </div>`}
+    ${children}
+  </header>`;
 }
 
 function Picker({ games, onStart, error }) {
   const [wheels, setWheels] = useState(false);
   const [seed, setSeed] = useState("");
+  const byName = Object.fromEntries(games.map((g) => [g.name, g]));
   return html`
-    <h1>Edge Engine</h1>
-    <p class="muted">Practise probability, bet sizing and game theory. Every answer is checked
-      against an exact engine. More games get a page here milestone by milestone; all of them
-      already play in the terminal (<code>edge-engine play</code>).</p>
-    <div class="panel row">
-      <label><input type="checkbox" checked=${wheels} onChange=${(e) => setWheels(e.target.checked)} />
-        Training wheels (see each answer first; logged separately)</label>
-      <label>Seed <input type="number" value=${seed} placeholder="random"
-        onInput=${(e) => setSeed(e.target.value)} /></label>
-    </div>
+    <${Desk} onHome=${() => {}} />
+    <section class="intro">
+      <div>
+        <h1>Practise the maths behind good bets.</h1>
+        <p>Every answer is checked against an exact engine and saved to your history. The same games
+          play in the terminal with <code>edge-engine play</code>.</p>
+      </div>
+      <div class="session-opts">
+        <label><input type="checkbox" checked=${wheels} onChange=${(e) => setWheels(e.target.checked)} />
+          Training wheels</label>
+        <label>Seed <input type="number" value=${seed} placeholder="random"
+          onInput=${(e) => setSeed(e.target.value)} /></label>
+      </div>
+    </section>
+    ${wheels && html`<p class="muted">With training wheels you see each answer before you commit, and the
+      session is logged apart from your normal stats.</p>`}
     ${error && html`<p class="error" role="alert">${error}</p>`}
-    <div class="games">
-      ${games.filter((g) => GAMES[g.name]).map((g) => html`
-        <${GameCard} key=${g.name} game=${g} wheels=${wheels} seed=${seed} onStart=${onStart} />`)}
-    </div>`;
+    ${SHELVES.map((shelf) => html`<section key=${shelf.title} class="shelf">
+      <h2>${shelf.title}</h2>
+      <div class="games">
+        ${shelf.games.filter((n) => byName[n] && GAMES[n]).map((n) => html`
+          <${GameCard} key=${n} game=${byName[n]} wheels=${wheels} seed=${seed} onStart=${onStart} />`)}
+      </div>
+    </section>`)}`;
 }
 
-function Play({ view, batches, revealedIds, onAnswer, onCheck, onQuit, onBack, onAgain }) {
+function Play({ view, batches, revealedIds, onAnswer, onCheck, onUndo, onQuit, onBack, onAgain }) {
   const game = GAMES[view.game];
   // A game may run its own question flow (the timed mental maths sprint), in which case it
   // gets the raw answer call and draws its own results instead of the shared card.
@@ -285,26 +321,40 @@ function Play({ view, batches, revealedIds, onAnswer, onCheck, onQuit, onBack, o
   const [pending, setPending] = useState(null); // {key, text, n}: an answer made on the picture
   const cardKey = view.question ? view.question.id + ":" + view.answered : "";
   const onPicture = (text) => setPending((p) => ({ key: cardKey, text, n: (p ? p.n : 0) + 1 }));
-  return html`
-    <div class="row spread">
-      <div>
-        <h1>${view.title}</h1>
-        <span class="muted">seed ${view.seed} · ${view.answered} answers · ${fmtPoints(view.points)} points</span>
-        ${view.wheels && html` <span class="badge">training wheels</span>`}
-      </div>
-      ${!view.done && html`<button onClick=${onQuit}>Stop</button>`}
+  const canUndo = !view.done && view.visual && view.visual.can_undo;
+  const figures = [
+    { label: "answers", value: view.answered },
+    { label: "points", value: fmtPoints(view.points) },
+  ];
+  const visual = html`<${game.Visual} view=${view} revealedIds=${revealedIds} revealed=${batches.flat()}
+    onMove=${onPicture} onAnswer=${own ? onAnswer : null} />`;
+  const desk = html`<${Desk} onHome=${onBack} title=${view.title} figures=${figures}>
+    ${view.wheels && html`<span class="badge">training wheels</span>`}
+    ${!view.done && html`<button class="quiet" onClick=${onQuit}>Stop</button>`}
+  </${Desk}>`;
+  // Finished games and the timed sprint read top to bottom in one column.
+  if (view.done || own) {
+    return html`${desk}<div class="play-grid single">
+      ${visual}
+      ${view.done && html`<${Summary} result=${view.result} onBack=${onBack} onAgain=${onAgain}
+        showText=${game.summaryText !== false} />`}
+      ${!own && html`<${Reveals} batches=${batches} />`}
+      <p class="muted">Seed ${view.seed}</p>
+    </div>`;
+  }
+  return html`${desk}<div class="play-grid">
+    <div class="play-main">
+      ${visual}
+      ${game.screen && view.screen && html`<p class="pre panel">${view.screen}</p>`}
     </div>
-    <${game.Visual} view=${view} revealedIds=${revealedIds} revealed=${batches.flat()}
-      onMove=${onPicture} onAnswer=${own ? onAnswer : null} />
-    ${view.done
-      ? html`<${Summary} result=${view.result} onBack=${onBack} onAgain=${onAgain}
-          showText=${game.summaryText !== false} />`
-      : own ? null : html`
-        ${game.screen && view.screen && html`<p class="pre">${view.screen}</p>`}
-        <${QuestionCard} key=${cardKey} cardKey=${cardKey} view=${view}
-          boardAnswers=${!!game.boardAnswers} pending=${pending}
-          onAnswer=${onAnswer} onCheck=${onCheck} />`}
-    ${!own && html`<${Reveals} batches=${batches} />`}`;
+    <aside class="play-side">
+      <${QuestionCard} key=${cardKey} cardKey=${cardKey} view=${view}
+        boardAnswers=${!!game.boardAnswers} pending=${pending}
+        onAnswer=${onAnswer} onCheck=${onCheck} onUndo=${canUndo ? onUndo : null} />
+      <${Reveals} batches=${batches} />
+      <p class="muted">Seed ${view.seed}</p>
+    </aside>
+  </div>`;
 }
 
 function App() {
@@ -338,6 +388,14 @@ function App() {
 
   const check = (text) => api(`/api/sessions/${view.id}/check`, { text });
 
+  async function undo() {
+    try {
+      setView(await api(`/api/sessions/${view.id}/undo`, {}));
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
   async function quit() {
     try {
       setView(await api(`/api/sessions/${view.id}/quit`, {}));
@@ -350,7 +408,7 @@ function App() {
   const revealedIds = new Set(batches.flat().map((t) => t.question_id));
   return html`<main>
     <${Play} key=${view.id} view=${view} batches=${batches} revealedIds=${revealedIds}
-      onAnswer=${answer} onCheck=${check} onQuit=${quit}
+      onAnswer=${answer} onCheck=${check} onUndo=${undo} onQuit=${quit}
       onBack=${() => setView(null)} onAgain=${() => start(lastStart.current)} />
     ${error && html`<p class="error" role="alert">${error}</p>`}
   </main>`;
