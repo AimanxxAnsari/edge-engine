@@ -16,6 +16,8 @@ from edge_engine.core import Kind
 from edge_engine.loop import Session
 from edge_engine.modules import get_module
 from edge_engine.modules.backgammon import shots as bg_shots
+from edge_engine.modules.mental.questions import fmt as mental_fmt
+from edge_engine.modules.mental.questions import solve as mental_solve
 from edge_engine.storage import Store
 from edge_engine.terminal import format_truth, parse_answer
 from edge_engine.web import server as web
@@ -135,7 +137,7 @@ def test_check_needs_wheels():
 def test_pool_refuses_bad_requests():
     pool = SessionPool(None)
     with pytest.raises(ApiError, match="no web page"):
-        pool.start("mental")  # no visuals yet (D-042)
+        pool.start("chess-960")  # not a game at all; every real game now has a page
     with pytest.raises(ApiError, match="rounds"):
         pool.start("dice", options={"rounds": 0})
     with pytest.raises(ApiError, match="unknown or expired"):
@@ -207,6 +209,7 @@ def test_http_plays_a_whole_game(live):
         "poker",
         "market",
         "kelly",
+        "mental",
     ]
     status, view, _ = call(
         live, "POST", "/api/sessions", {"game": "dice", "seed": 4, "options": {"rounds": 2}}
@@ -949,6 +952,113 @@ def test_kelly_plays_the_same_through_the_pool_and_session():
         assert [t["score"]["points"] for t in view["revealed"]] == [t.score.points for t in turns]
     assert view["result"]["result"] == direct.finish().result
     json.dumps(view, allow_nan=False)
+
+
+# --- mental maths (9i) ----------------------------------------------------------------------
+
+
+def mt_answer(s, n):
+    """Right, wrong and skipped in turn, so every kind of answer is covered."""
+    q = s.question
+    truth = s.module.truth(s.state, q)
+    s.answer([truth, truth + 7, None][n % 3], 2.0 + n % 5)
+
+
+def test_mental_visual_never_carries_the_current_question():
+    s = Session(get_module("mental"), seed=1, config={"mode": "sprint"})
+    for n in range(6):
+        v = s.module.visual(s.state)
+        assert set(v) == {
+            "mode",
+            "timed",
+            "seconds",
+            "left",
+            "questions",
+            "index",
+            "score",
+            "correct",
+            "wrong",
+            "skipped",
+            "target",
+            "weights",
+            "end",
+        }
+        assert v["end"] is None and v["timed"] is True
+        assert v["target"] == s.question.target_seconds
+        assert sum(w["p"] for w in v["weights"]) == pytest.approx(1)
+        mt_answer(s, n)
+
+
+def test_mental_fast_flow_only_when_the_clock_runs():
+    def timed(mode, wheels):
+        s = Session(get_module("mental"), seed=1, config={"mode": mode}, wheels=wheels)
+        return s.module.visual(s.state)["timed"]
+
+    # Training wheels turn the clock off, so they always get the full reveals.
+    assert [timed(m, False) for m in ("sprint", "test", "practice")] == [True, True, False]
+    assert [timed(m, True) for m in ("sprint", "test", "practice")] == [False, False, False]
+
+
+def test_mental_end_view_adds_up_and_reviews_every_miss():
+    s = Session(get_module("mental"), seed=4, config={"mode": "practice", "questions": 12})
+    n = 0
+    while not s.done:
+        mt_answer(s, n)
+        n += 1
+    st = s.state
+    e = s.module.visual(st)["end"]
+    cards = e["scorecard"]
+    assert sum(c["answers"] for c in cards) == 12 == len(e["timeline"])
+    assert sum(c["right"] for c in cards) == st.correct == 4
+    assert sum(c["wrong"] for c in cards) == st.wrong == 4
+    assert sum(c["skipped"] for c in cards) == st.skipped == 4
+    assert len(e["mistakes"]) == 8
+    assert [m["answer"] is None for m in e["mistakes"]].count(True) == 4
+    misses = [a for a in st.answers if a.correct is not True]
+    for m, a in zip(e["mistakes"], misses, strict=True):
+        assert m["truth"] == mental_fmt(mental_solve(a.params))
+    assert [w["start"] for w in e["weights"]] == list(st.start_weights)
+    assert sum(w["end"] for w in e["weights"]) == pytest.approx(1)
+    json.dumps(jsonable(e), allow_nan=False)
+
+
+def test_mental_weights_start_even_without_adaptive_and_never_move_the_questions():
+    flat = Session(get_module("mental"), seed=2, config={"adaptive": False, "mode": "practice"})
+    assert flat.state.start_weights == pytest.approx([1 / 9] * 9)
+    a = Session(get_module("mental"), seed=2, config={"mode": "practice"})
+    b = Session(get_module("mental"), seed=2, config={"mode": "practice"})
+    for n in range(10):
+        a.module.visual(a.state)  # looking must not draw from the game's random stream
+        assert a.question.prompt == b.question.prompt
+        mt_answer(a, n)
+        mt_answer(b, n)
+
+
+def test_mental_page_options_arrive_as_the_terminal_ones():
+    pool = SessionPool(None)
+    v = pool.start(
+        "mental", seed=3, options={"mode": "test", "categories": "odds,percent", "adaptive": False}
+    )
+    assert [w["category"] for w in v["visual"]["weights"]] == ["odds", "percent"]
+    assert [w["p"] for w in v["visual"]["weights"]] == [0.5, 0.5]
+    assert v["visual"]["questions"] == 80 and v["visual"]["seconds"] == 480
+
+
+def test_mental_plays_the_same_through_the_pool_and_session():
+    opts = {"mode": "practice", "questions": 8}
+    pool = SessionPool(None)
+    view = pool.start("mental", seed=5, options=opts)
+    direct = Session(get_module("mental"), seed=5, config=opts)
+    n = 0
+    while not view["done"]:
+        q = direct.question
+        truth = direct.module.truth(direct.state, q)
+        text = ["skip", format_truth(q, truth), "12345"][n % 3]
+        view = pool.answer(view["id"], text, 3.0)
+        turns = direct.answer(parse_answer(q, text), 3.0)
+        assert [t["score"]["points"] for t in view["revealed"]] == [t.score.points for t in turns]
+        n += 1
+    assert view["result"]["result"] == direct.finish().result
 
 
 def test_every_module_the_page_imports_is_served(live):
