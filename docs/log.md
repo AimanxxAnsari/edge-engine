@@ -789,3 +789,27 @@ Checks:
 - **In a real browser** (headless Chrome, not in CI): classic and unknown-bias games through the slider at desktop and phone width, light and dark; no script errors and no sideways scrolling.
 
 *Found while trying it:* end labels were cut off (the margin now fits the longest), the flip axis showed half flips, axis money labels were too long, the posterior labels ran off the bottom, the oracle's long name squeezed the race, and the terminal's text fan chart was mangled on the page (now left out there).
+
+
+---
+
+## 2026-12-05 - Phase 9i: mental maths page
+
+The last game gets its page; every game now plays in the browser. Choices made with the user before building: a fast flow in the timed modes and the full reveals in practice, the clock, score and adaptive weights on screen, four end views (scorecard, every answer, weight shift, mistakes), and mode, categories and adaptive as options.
+
+**[DECISION] D-065: the timed modes run their own question flow.** A sprint is about speed, and the shared card (reveal panel, answer box, separate skip button) costs seconds between questions. A game entry can now set `ownsQuestion(view)`; when it returns true the shell hands the game the raw answer call and leaves out the shared card and the reveal panel. Mental maths does this when the clock runs and training wheels are off: Enter answers, Esc skips, a one-line result shows the last answer with its working one click away. Practice and training wheels keep the shared card, because there the explanation is the point. When the session clock reaches zero mid-question, the page sends a skip.
+
+**[DECISION] D-066: the sampler's weights are shown live.** They depend only on past answers, never on the current question, so they give nothing away, and they show the adaptive sampling working. The opening weights are kept in the state for the end screen.
+
+**[WORK] 9i built.** `MentalMaths.visual`, `end_view`, `weights`; the state keeps every answer (`Answer`: category, question, answer, result, time, whether it was in time) and the opening weights. `static/mental.js` holds the header, the fast question, and the end views. The start screen gained two option types: a checkbox list (`multi`, sent as the comma list the terminal takes) and an on/off box (`bool`). 429 tests pass with `--runslow` (6 new); ruff clean.
+
+Checks:
+- **Nothing early:** the visual during play has a fixed set of fields (clock, counts, target time, weights) and never the question's operands or answer.
+- **Fast flow only when timed:** sprint and test without wheels; never practice, never with wheels.
+- **End view adds up:** the scorecard's right, wrong and skipped match the state's counts; every wrong or skipped answer is in the review with the exact answer; the opening weights match those stored at the start.
+- **Looking changes nothing:** a session viewed after every answer asks the same questions as one that is not; without adaptive sampling the weights are even.
+- **Options:** categories and adaptive from the page reach the game as the terminal ones do.
+- **Same play:** a practice session through the pool and `Session` gives the same scores and result.
+- **In a real browser** (headless Chrome, not in CI): 80-question tests through the fast flow (Enter and Esc) and a practice session through the shared card, desktop and phone width, light and dark; no script errors and no sideways scrolling.
+
+*Found while trying it:* a rough session left a review list dozens long (now the first five, the rest folded), the weight bars were scaled to the largest so 14% looked full (now with headroom), and the scorecard ran off a phone screen (the counts and the time now share columns).

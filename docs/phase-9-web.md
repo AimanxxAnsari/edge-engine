@@ -205,6 +205,39 @@ At the end:
 Settings: classic or unknown bias, the chance of heads (classic), flips, the starting bankroll
 and an optional cap.
 
+## Mental maths
+
+In sprint and test mode the page runs its own fast flow: a big prompt, an answer box that
+stays focused, Enter to answer and Esc to skip. The next question appears at once. A one-line
+result (right, or wrong with the answer, and your time) sits under it, with the worked method
+one click away. Only answering time counts, as in the terminal. A bar shows the session time
+left, and a ring fills up to the current question's target time. If the clock runs out
+mid-question, the question is skipped.
+
+Untimed practice, and any session with training wheels (which turn the clock off), uses the
+shared question card with the full reveal after every answer.
+
+While you play the page also shows how likely each category is to come next. These are the
+adaptive sampler's weights,
+
+```math
+w_c \propto \frac{\bar t_c}{T_c} \cdot \frac{\text{wrong}_c + 1}{n_c + 2},
+```
+
+mixed with a 25% even floor, so slow and error-prone categories come up more. None of this
+depends on the current question's answer.
+
+At the end:
+
+- **By category:** right, wrong and skipped, and mean time against the target.
+- **Every answer:** time taken for each answer in order, with its target, marked right
+  (filled dot), wrong (cross) or skipped (ring).
+- **What the sampler learned:** each category's weight at the start of the session and now.
+- **To review:** every wrong or skipped question with the answer and the worked method; the
+  first five are open and the rest fold away.
+
+Settings: sprint, test or practice; which categories to ask; adaptive on or off.
+
 ## Scoring is the same everywhere
 
 Answers are sent as the text you typed and parsed on the server by the terminal's own
