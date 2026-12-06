@@ -14,15 +14,47 @@ blackjack, backgammon and poker. Every game still plays in the terminal (`edge-e
 
 ## The look
 
-The pages use a trading-desk style: slate surfaces in three levels, one amber accent for
-actions and the figures that matter, cyan for secondary data, and IBM Plex type (condensed
-for headings and the figures bar). A bar across the top of every screen carries the wordmark,
-the game and its live figures (answers and points). The start page groups the games into
-"Probability and sizing" and "Games of skill", each tile saying in one line what the game
-trains, with its settings folded away. While you play, the picture sits on the left and the
-question and reveals on the right; on a phone they stack. Light and dark follow the system
-setting. The fonts ship with the app (SIL Open Font License), so the page needs nothing new
-from the internet and the security policy stays as strict as before.
+The pages are styled as a command HUD: deep slate, glass panels with two corners cut and a
+thin line drawn on each cut, a slowly drifting grid behind everything, one amber accent for
+actions and the figures that matter, and cyan for secondary data. Type is IBM Plex (condensed
+for headings and the figures). The top bar carries the wordmark, the game, the live answers
+and points (which count up as they change), a streak of right answers in a row, and three
+toggles: sound, animations and dark mode. All three are remembered in the browser. The theme
+starts from the system setting; a small script applies a saved choice before the page paints,
+so it never flashes the wrong one.
+
+**Motion.** Screens cross-fade, tiles slide in and lift on hover, reveals slide in, cards are
+dealt and turn over (the hole card flips when it is shown), dice tumble when they land, and
+the square a chess piece lands on pulses. Animations are short (under about 300 ms) and never
+block input: you can answer while something is still moving. The animations toggle and the
+system's reduced-motion setting turn them all off.
+
+**Feedback.** A right answer glows, throws a small burst of particles and plays a two-note
+chime; a wrong one flashes red, shakes and buzzes. Sounds are off until you turn them on, and
+are short tones made in the browser with Web Audio, so there are no audio files. Each effect
+fires once per answer, however often the page redraws.
+
+**Streaks and ranks.** The streak counts right answers in a row (a wrong or skipped answer
+resets it; forecasts, which are neither right nor wrong, are ignored). A finished session gets
+a rank from points per answer, the same score the summary prints:
+
+| Rank | Points per answer |
+|---|---|
+| S | 90% or more |
+| A | 75% or more |
+| B | 60% or more |
+| C | 40% or more |
+| D | below 40% |
+
+S, A and B are celebrated with confetti; the rank is a display of the real score and changes
+nothing that is saved.
+
+**Libraries.** Framer Motion 11.11.17 (MIT) for the animations and canvas-confetti 1.9.3 (ISC)
+for the particles ship with the app in `static/`, with their licences in
+`vendor-licenses.txt`, like the fonts. Both read the React the page already loads, there is no
+build step, and the security policy is unchanged. canvas-confetti runs on its own canvas
+without a worker, because its default worker comes from a blob URL that the policy refuses. If
+either library fails to load, the pages fall back to still elements and play the same.
 
 ## How a game moves
 

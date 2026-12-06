@@ -837,3 +837,28 @@ Checks:
 - **In a real browser** (headless Chrome, not in CI): the start page, chess with a takeback (the move list went from `1. e4 Nc6 2. Nf3 Nf6` back to `1. e4 Nc6`), blackjack, backgammon, poker, dice, and full market, Kelly and mental maths games, desktop and phone, light and dark; no script errors and no sideways scrolling.
 
 *Found while trying it:* opening one tile's settings stretched its whole row; the review drew taken-back moves like any other (now rings); the phone desk bar wrapped onto three lines; the "show working" link was too faint in light mode; single-column screens had double spacing.
+
+
+---
+
+## 2026-12-05 - A game-style interface: motion, feedback, streaks, sound, a dark mode toggle
+
+The user asked for React libraries, animations and a high-end game interface, then a dark mode toggle. Choices made with the user: a command-HUD direction (building on the desk palette), motion everywhere, feedback bursts, streaks and ranks, sound, libraries shipped with the app, and fast animations that never block input.
+
+**[DECISION] D-071: Framer Motion and canvas-confetti, shipped with the app.** Both have browser builds that read the global React, so the no-build rule (D-056) holds. Checked before choosing: react-spring has no browser build; GSAP works but sits outside React; tsParticles was not needed once the background became a CSS grid. The files sit in `static/` with their licences, and the security policy is unchanged. canvas-confetti's default instance uses a blob worker, which the policy refuses, so the page makes its own instance on its own canvas with workers off.
+
+**[DECISION] D-072: sound from Web Audio, not Howler.** Howler plays audio files; short synthesised tones need no files and no library. Sound is off by default.
+
+**[DECISION] D-073: a theme toggle that can override the system.** The dark palette now applies under `:root[data-theme="dark"]`, or under the system dark setting unless `data-theme="light"`. `theme-boot.js` sets the saved choice before the first paint (a separate file, because the policy allows no inline scripts). Sound and motion choices are remembered the same way; storage failures fall back to the defaults.
+
+**[DECISION] D-074: effects never change the game.** Feedback fires from a stamp the page gives each revealed answer, once per answer. The streak and rank are computed from the scores the server already returned (rank from points per answer, the same number the summary prints). Animations are short and never block input; the motion toggle and the reduced-motion setting turn off both Framer Motion and the CSS animations.
+
+**[WORK] Built.** `fx.js` (settings, sounds, bursts, shake, count-up, rank), `theme-boot.js`, the HUD layer in `style.css` (grid, glass panels with cut corners, glowing top rule, toggles, streak pill, rank card, feedback flashes), animated reveals, tiles, cards, dice and screen transitions, the rank card at the top of a finished game. 434 tests pass with `--runslow` (1 new); ruff clean.
+
+Checks:
+- **Served:** every plain script tag on the page (theme boot, Framer Motion, confetti) is served as JavaScript, and the theme script loads before the stylesheet.
+- **In a real browser** (headless Chrome, not in CI): the start page and every game in light and dark at desktop and phone width; full market, Kelly and mental maths games and a chess takeback; no script errors or console warnings and no sideways scrolling. Each toggle clicked: the theme switched the page from light to dark, sound and animations switched, and all three survived a reload.
+
+*Found while trying it:* the toggles sat beside the wordmark on the start page; the rank card came after the review panels; the top bar overflowed on a phone; the glass panels hid the blackjack and poker felt; the rank line was missing a space.
+
+Not checked: how the sounds actually sound (headless Chrome has no speakers), and Safari or Firefox.
