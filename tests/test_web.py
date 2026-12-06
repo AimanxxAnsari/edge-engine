@@ -1122,6 +1122,19 @@ def test_http_takeback(live):
     assert status == 409
 
 
+def test_the_page_scripts_ship_with_the_app(live):
+    # Framer Motion, canvas-confetti and the theme boot script are plain <script> tags,
+    # so the module-import check would not notice one going missing.
+    page = call(live, "GET", "/")[1].decode()
+    local = re.findall(r'<script src="/static/([\w.-]+\.js)"></script>', page)
+    assert {"theme-boot.js", "framer-motion.js", "confetti.js"} <= set(local)
+    assert page.index("theme-boot.js") < page.index("style.css")  # before the first paint
+    for name in local:
+        status, body, res = call(live, "GET", f"/static/{name}")
+        assert status == 200 and res.getheader("Content-Type").startswith("text/javascript")
+        assert len(body) > 200
+
+
 def test_the_fonts_ship_with_the_app(live):
     # The page's fonts are served by the app itself, so the strict security policy holds.
     css = call(live, "GET", "/static/style.css")[1].decode()

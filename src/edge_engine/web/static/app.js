@@ -11,6 +11,7 @@ import market from "./market.js";
 import kelly from "./kelly.js";
 import mental from "./mental.js";
 import { Emblem, TEACHES, SHELVES, Wordmark } from "./catalogue.js";
+import { motion, AnimatePresence, MotionConfig, useSettings, useFeedback, Ticker, play, celebrate, rankOf, RANKS } from "./fx.js";
 
 // A game without an entry has no web page yet (D-042). `screen`: also show the game's
 // terminal text (chess draws its own board instead). `boardAnswers`: decisions are made
@@ -174,14 +175,17 @@ function Reveal({ turn }) {
   const right = turn.score.correct;
   const cls = right === true ? "right" : right === false ? "wrong" : "";
   const prompt = shortPrompt(turn.prompt);
+  const ref = useRef(null);
+  useFeedback(ref, turn._stamp, right);
   return html`
-    <div class=${"reveal " + cls}>
+    <${motion.div} ref=${ref} class=${"reveal " + cls} initial=${{ opacity: 0, x: 14 }}
+      animate=${{ opacity: 1, x: 0 }} transition=${{ duration: 0.22, ease: "easeOut" }}>
       <p>${right !== null && html`<span class="verdict">${right ? "Right" : "Wrong"}</span>`}<strong>${prompt}</strong></p>
       <p>You: ${turn.answer} · ${turn.kind === "decision" ? "Best" : "Truth"}: ${turn.truth} · Points: ${fmtPoints(turn.score.points)}
         ${turn.kind === "speed" ? ` · ${turn.seconds} s` : ""}</p>
       <p class="muted">${turn.explanation}</p>
       ${turn.tip && html`<p class="muted">Tip: ${turn.tip}</p>`}
-    </div>`;
+    </${motion.div}>`;
 }
 
 function Reveals({ batches }) {
@@ -190,20 +194,33 @@ function Reveals({ batches }) {
   return html`
     <div class="panel">
       <h2>Just revealed</h2>
-      ${latest.map((t) => html`<${Reveal} key=${t.question_id} turn=${t} />`)}
+      ${latest.map((t) => html`<${Reveal} key=${t._stamp} turn=${t} />`)}
       ${earlier.length > 0 && html`
         <details>
           <summary class="muted">Earlier answers (${earlier.flat().length})</summary>
-          ${earlier.flat().map((t) => html`<${Reveal} key=${t.question_id} turn=${t} />`)}
+          ${earlier.flat().map((t) => html`<${Reveal} key=${t._stamp} turn=${t} />`)}
         </details>`}
     </div>`;
 }
 
 function Summary({ result, onBack, onAgain, showText = true }) {
+  const rank = rankOf(result.points, result.answers);
+  useEffect(() => {
+    if (!result.completed || !result.answers) return;
+    play("finish");
+    celebrate(rank.letter);
+  }, []);
   return html`
     <div class="panel">
-      <h2>${result.completed ? "Session finished" : "Session stopped early"}</h2>
-      <p>${result.answers} answers, ${fmtPoints(result.points)} points out of ${result.answers}.</p>
+      ${result.answers > 0 && html`<div class="rank-card">
+        <${motion.div} class="rank" aria-label=${`rank ${rank.letter}`}
+          initial=${{ scale: 2.2, opacity: 0, rotate: -8 }} animate=${{ scale: 1, opacity: 1, rotate: 0 }}
+          transition=${{ type: "spring", stiffness: 320, damping: 18 }}>${rank.letter}</${motion.div}>
+        <h2>${result.completed ? rank.label : "Session stopped early"}</h2>
+        <p>${result.answers} answers, ${fmtPoints(result.points)} points out of ${result.answers} (${Math.round(100 * rank.share)}% of the possible points).</p>
+        <p class="rank-scale">Rank from points per answer: ${RANKS.map((r) => `${r.letter} ${Math.round(100 * r.min)}%+`).slice(0, 4).join(", ")}.</p>
+      </div>`}
+      ${!result.answers && html`<h2>Session stopped early</h2>`}
       ${showText && result.summary && html`<p class="muted pre">${result.summary}</p>`}
       <div class="row">
         <button class="primary" onClick=${onAgain}>Play again</button>
@@ -237,7 +254,7 @@ function Option({ spec, value, onChange }) {
       onInput=${(e) => onChange(e.target.value)} /></label>`;
 }
 
-function GameCard({ game, wheels, seed, onStart }) {
+function GameCard({ game, wheels, seed, onStart, index = 0 }) {
   const specs = (GAMES[game.name] || {}).options || [];
   const [values, setValues] = useState(Object.fromEntries(specs.map((s) => [s.key, s.value])));
   const [open, setOpen] = useState(false);
@@ -251,10 +268,12 @@ function GameCard({ game, wheels, seed, onStart }) {
       else options[s.key] = s.type === "number" ? parseInt(v, 10) : s.type === "float" ? parseFloat(v) : v;
     }
     const n = seed.trim() === "" ? null : parseInt(seed, 10);
+    play("start");
     onStart({ game: game.name, wheels, seed: Number.isFinite(n) ? n : null, options });
   }
   return html`
-    <article class="panel game-card">
+    <${motion.article} class="panel game-card" initial=${{ opacity: 0, y: 16 }} animate=${{ opacity: 1, y: 0 }}
+      transition=${{ duration: 0.28, delay: 0.04 * index, ease: "easeOut" }} whileHover=${{ y: -3 }}>
       <${Emblem} name=${game.name} />
       <h3>${game.title}</h3>
       <p class="teaches">${TEACHES[game.name] || ""}</p>
@@ -267,18 +286,48 @@ function GameCard({ game, wheels, seed, onStart }) {
         ${specs.map((s) => html`<${Option} key=${s.key} spec=${s} value=${values[s.key]}
           onChange=${(v) => setValues({ ...values, [s.key]: v })} />`)}
       </div>`}
-    </article>`;
+    </${motion.article}>`;
 }
 
 // The bar across the top of every screen: the wordmark, then the game and its figures.
-function Desk({ onHome, title, figures = [], children }) {
+const ICON = {
+  soundOn: html`<path d="M3 7h3l4-3v12l-4-3H3z" fill="currentColor" /><path d="M13 6.5a4 4 0 0 1 0 7M15.5 4a7.5 7.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />`,
+  soundOff: html`<path d="M3 7h3l4-3v12l-4-3H3z" fill="currentColor" /><path d="M13 7.5l5 5M18 7.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />`,
+  motion: html`<path d="M10 2.5l1.6 4.4L16 8.5l-4.4 1.6L10 14.5l-1.6-4.4L4 8.5l4.4-1.6z" fill="currentColor" /><circle cx="16" cy="15.5" r="1.6" fill="currentColor" />`,
+  moon: html`<path d="M15.5 12.5A6.5 6.5 0 0 1 7.5 4.5a6.5 6.5 0 1 0 8 8z" fill="currentColor" />`,
+  sun: html`<circle cx="10" cy="10" r="3.6" fill="currentColor" /><g stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 1.8v2M10 16.2v2M1.8 10h2M16.2 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4" /></g>`,
+};
+
+// Sound (off by default), motion and the dark mode toggle. All three are remembered.
+function Toggles() {
+  const s = useSettings();
+  const btn = (label, pressed, icon, onClick) => html`<button class="icon-btn" aria-label=${label}
+    title=${label} aria-pressed=${pressed} onClick=${onClick}><svg viewBox="0 0 20 20">${icon}</svg></button>`;
+  return html`<div class="toggles">
+    ${btn(s.sound ? "Sound on" : "Sound off", s.sound, s.sound ? ICON.soundOn : ICON.soundOff, s.toggleSound)}
+    ${btn(s.motion ? "Animations on" : "Animations off", s.motion, ICON.motion, s.toggleMotion)}
+    ${btn(s.dark ? "Switch to light mode" : "Switch to dark mode", s.dark, s.dark ? ICON.sun : ICON.moon, s.toggleTheme)}
+  </div>`;
+}
+
+// The bar across the top of every screen: the wordmark, the game, its live figures
+// (counting up as they change), a streak of right answers, and the toggles.
+function Desk({ onHome, title, figures = [], streak = 0, children }) {
   return html`<header class=${"desk" + (title ? " has-title" : "")}>
     <button class="wordmark" onClick=${onHome} aria-label="Edge Engine, all games"><${Wordmark} /><span class="wordmark-text">Edge Engine</span></button>
     ${title && html`<span class="desk-title">${title}</span>`}
-    ${figures.length > 0 && html`<div class="figures">
-      ${figures.map((f) => html`<div key=${f.label} class="figure"><strong>${f.value}</strong><span>${f.label}</span></div>`)}
-    </div>`}
-    ${children}
+    <${AnimatePresence}>
+      ${streak >= 2 && html`<${motion.span} key=${streak} class="combo" aria-label=${`${streak} right in a row`}
+        initial=${{ scale: 1.5, opacity: 0 }} animate=${{ scale: 1, opacity: 1 }} exit=${{ opacity: 0, scale: 0.8 }}
+        transition=${{ type: "spring", stiffness: 500, damping: 22 }}>x${streak}<small>streak</small></${motion.span}>`}
+    </${AnimatePresence}>
+    <div class="desk-right">
+      ${figures.length > 0 && html`<div class="figures">
+        ${figures.map((f) => html`<div key=${f.label} class="figure"><${Ticker} value=${f.value} format=${f.format} /><span>${f.label}</span></div>`)}
+      </div>`}
+      ${children}
+      <${Toggles} />
+    </div>
   </header>`;
 }
 
@@ -307,13 +356,13 @@ function Picker({ games, onStart, error }) {
     ${SHELVES.map((shelf) => html`<section key=${shelf.title} class="shelf">
       <h2>${shelf.title}</h2>
       <div class="games">
-        ${shelf.games.filter((n) => byName[n] && GAMES[n]).map((n) => html`
-          <${GameCard} key=${n} game=${byName[n]} wheels=${wheels} seed=${seed} onStart=${onStart} />`)}
+        ${shelf.games.filter((n) => byName[n] && GAMES[n]).map((n, i) => html`
+          <${GameCard} key=${n} index=${i} game=${byName[n]} wheels=${wheels} seed=${seed} onStart=${onStart} />`)}
       </div>
     </section>`)}`;
 }
 
-function Play({ view, batches, revealedIds, onAnswer, onCheck, onUndo, onQuit, onBack, onAgain }) {
+function Play({ view, batches, revealedIds, streak, onAnswer, onCheck, onUndo, onQuit, onBack, onAgain }) {
   const game = GAMES[view.game];
   // A game may run its own question flow (the timed mental maths sprint), in which case it
   // gets the raw answer call and draws its own results instead of the shared card.
@@ -323,21 +372,21 @@ function Play({ view, batches, revealedIds, onAnswer, onCheck, onUndo, onQuit, o
   const onPicture = (text) => setPending((p) => ({ key: cardKey, text, n: (p ? p.n : 0) + 1 }));
   const canUndo = !view.done && view.visual && view.visual.can_undo;
   const figures = [
-    { label: "answers", value: view.answered },
-    { label: "points", value: fmtPoints(view.points) },
+    { label: "answers", value: view.answered, format: (x) => String(Math.round(x)) },
+    { label: "points", value: view.points, format: fmtPoints },
   ];
   const visual = html`<${game.Visual} view=${view} revealedIds=${revealedIds} revealed=${batches.flat()}
     onMove=${onPicture} onAnswer=${own ? onAnswer : null} />`;
-  const desk = html`<${Desk} onHome=${onBack} title=${view.title} figures=${figures}>
+  const desk = html`<${Desk} onHome=${onBack} title=${view.title} figures=${figures} streak=${streak}>
     ${view.wheels && html`<span class="badge">training wheels</span>`}
     ${!view.done && html`<button class="quiet" onClick=${onQuit}>Stop</button>`}
   </${Desk}>`;
   // Finished games and the timed sprint read top to bottom in one column.
   if (view.done || own) {
     return html`${desk}<div class="play-grid single">
-      ${visual}
       ${view.done && html`<${Summary} result=${view.result} onBack=${onBack} onAgain=${onAgain}
         showText=${game.summaryText !== false} />`}
+      ${visual}
       ${!own && html`<${Reveals} batches=${batches} />`}
       <p class="muted">Seed ${view.seed}</p>
     </div>`;
@@ -362,7 +411,10 @@ function App() {
   const [view, setView] = useState(null);
   const [batches, setBatches] = useState([]); // newest first
   const [error, setError] = useState("");
+  const [streak, setStreak] = useState(0); // right answers in a row this session
   const lastStart = useRef(null);
+  const stamps = useRef(0);
+  const settings = useSettings();
 
   useEffect(() => {
     api("/api/games").then((d) => setGames(d.games)).catch((e) => setError(e.message));
@@ -374,6 +426,7 @@ function App() {
       const v = await api("/api/sessions", req);
       lastStart.current = { ...req, seed: null }; // "play again" is a fresh game
       setBatches([]);
+      setStreak(0);
       setView(v);
     } catch (e) {
       setError(e.message);
@@ -382,7 +435,13 @@ function App() {
 
   async function answer(text, seconds) {
     const r = await api(`/api/sessions/${view.id}/answer`, { text, seconds });
+    // A stamp per revealed answer: a stable key, and each answer's effects fire once.
+    for (const turn of r.revealed) turn._stamp = ++stamps.current;
     if (r.revealed.length) setBatches((b) => [r.revealed, ...b]);
+    setStreak((s) => r.revealed.reduce((run, turn) => {
+      if (turn.kind === "probability") return run; // forecasts are not right or wrong
+      return turn.score.correct === true ? run + 1 : 0;
+    }, s));
     setView(r);
   }
 
@@ -404,14 +463,24 @@ function App() {
     }
   }
 
-  if (!view) return html`<main><${Picker} games=${games} onStart=${start} error=${error} /></main>`;
   const revealedIds = new Set(batches.flat().map((t) => t.question_id));
-  return html`<main>
-    <${Play} key=${view.id} view=${view} batches=${batches} revealedIds=${revealedIds}
-      onAnswer=${answer} onCheck=${check} onUndo=${undo} onQuit=${quit}
-      onBack=${() => setView(null)} onAgain=${() => start(lastStart.current)} />
-    ${error && html`<p class="error" role="alert">${error}</p>`}
-  </main>`;
+  // Screens cross-fade; "always" turns Framer Motion off with the motion toggle.
+  const screen = view
+    ? html`<${Play} view=${view} batches=${batches} revealedIds=${revealedIds} streak=${streak}
+        onAnswer=${answer} onCheck=${check} onUndo=${undo} onQuit=${quit}
+        onBack=${() => setView(null)} onAgain=${() => start(lastStart.current)} />`
+    : html`<${Picker} games=${games} onStart=${start} error=${error} />`;
+  return html`<${MotionConfig} reducedMotion=${settings.motion ? "user" : "always"}>
+    <main>
+      <${AnimatePresence} mode="wait" initial=${false}>
+        <${motion.div} key=${view ? view.id : "picker"} initial=${{ opacity: 0, y: 10 }}
+          animate=${{ opacity: 1, y: 0 }} exit=${{ opacity: 0, y: -6 }} transition=${{ duration: 0.18 }}>
+          ${screen}
+        </${motion.div}>
+      </${AnimatePresence}>
+      ${view && error && html`<p class="error" role="alert">${error}</p>`}
+    </main>
+  </${MotionConfig}>`;
 }
 
 if (!ready) {

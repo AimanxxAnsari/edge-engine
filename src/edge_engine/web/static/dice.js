@@ -1,5 +1,6 @@
 // Dice demo page.
 import { html } from "./core.js";
+import { motion } from "./fx.js";
 
 // Pip positions on a 3x3 layout for each face.
 const PIPS = {
@@ -11,12 +12,14 @@ const PIPS = {
 export function Die({ value }) {
   const label = value ? `die showing ${value}` : "die not rolled yet";
   return html`
-    <svg class="die" width="72" height="72" viewBox="0 0 72 72" role="img" aria-label=${label}>
+    <${motion.svg} key=${value || "unrolled"} class="die" width="72" height="72" viewBox="0 0 72 72" role="img" aria-label=${label}
+      initial=${value ? { rotate: -200, scale: 0.6, opacity: 0 } : false} animate=${{ rotate: 0, scale: 1, opacity: 1 }}
+      transition=${{ type: "spring", stiffness: 260, damping: 16 }}>
       <rect x="2" y="2" width="68" height="68" rx="12" />
       ${value
         ? PIPS[value].map(([c, r], i) => html`<circle key=${i} cx=${18 + c * 18} cy=${18 + r * 18} r="6" />`)
         : html`<text x="36" y="36">?</text>`}
-    </svg>`;
+    </${motion.svg}>`;
 }
 
 function DiceVisual({ view, revealedIds }) {
