@@ -2,6 +2,7 @@
 // input that stays focused, Enter to answer, Esc to skip, and a one-line result with the
 // working one click away (D-065). Untimed practice uses the shared question card.
 import { html, useState, useEffect, useRef } from "./core.js";
+import { useFeedback } from "./fx.js";
 import { H, W, PAD, scale, ticks, Axes } from "./charts.js";
 
 const pct = (x) => `${Math.round(100 * x)}%`;
@@ -60,10 +61,12 @@ function TargetRing({ spent, target }) {
 
 function LastResult({ turn }) {
   const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useFeedback(ref, turn && turn._stamp, turn && turn.score.correct);
   if (!turn) return html`<p class="muted">Enter answers, Esc skips. Only answering time counts.</p>`;
   const ok = turn.score.correct;
   const mark = ok === true ? "right" : ok === false ? "wrong" : "skipped";
-  return html`<div class=${"mt-last " + mark}>
+  return html`<div ref=${ref} key=${turn._stamp} class=${"mt-last " + mark}>
     <span><strong>${mark}</strong> · ${turn.prompt.replace(/\?$/, "")} = ${turn.truth}
       ${ok === false ? ` (you: ${turn.answer})` : ""} · ${turn.seconds} s</span>
     <button class="link" onClick=${() => setOpen(!open)}>${open ? "hide working" : "show working"}</button>
