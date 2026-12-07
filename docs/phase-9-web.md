@@ -34,6 +34,30 @@ chime; a wrong one flashes red, shakes and buzzes. Sounds are off until you turn
 are short tones made in the browser with Web Audio, so there are no audio files. Each effect
 fires once per answer, however often the page redraws.
 
+**The stage.** While you play, the game sits in the centre with its question right under it,
+like an action bar. The left rail holds the status (answers, points, how many right, your best
+streak and a meter towards the next streak mark) and the game's own supporting panels: the
+chess move list and win% graph, the blackjack strategy chart and last hand, the poker decision
+bars and last hand. The right rail holds the answers as they are revealed. Below about 1180 px
+the status drops under the game; on a phone everything stacks with the game first.
+
+**Game motion.**
+- Chess: pieces slide between squares (the engine's reply a beat after yours), can be dragged
+  as well as clicked (an illegal drop springs back), captured pieces drop into trays beside
+  the board, the king pulses red in check, and after each move an arrow shows the engine's
+  best move with a line naming it (the reveal already did). Pieces keep their identity across
+  positions, so castling moves both king and rook, and a promotion fades in.
+- Blackjack and poker: cards are dealt from the shoe one after another, the dealer's hole card
+  flips in place, bets and the pot grow as stacks of chips, and when a hand is settled the
+  change in your net floats up over the table. Poker sits on an oval table.
+- Backgammon: each moved checker, yours or the bot's, flies from its old stack to its new one,
+  including hits to the bar and bearing off.
+- Dice tumble in 3D; the Kelly coin spins in the air and lands.
+- Market making: last round's trades slide in as buy and sell tickets, and your position and
+  cash flash green or red as they change.
+- Mental maths: each prompt slams in, a ten-segment combo meter fills with right answers in a
+  row, and a fast right answer (full points, so within the target time) flashes "Full points".
+
 **Streaks and ranks.** The streak counts right answers in a row (a wrong or skipped answer
 resets it; forecasts, which are neither right nor wrong, are ignored). A finished session gets
 a rank from points per answer, the same score the summary prints:
