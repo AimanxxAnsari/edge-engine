@@ -2,7 +2,7 @@
 // input that stays focused, Enter to answer, Esc to skip, and a one-line result with the
 // working one click away (D-065). Untimed practice uses the shared question card.
 import { html, useState, useEffect, useRef } from "./core.js";
-import { useFeedback } from "./fx.js";
+import { useFeedback, motion, AnimatePresence } from "./fx.js";
 import { H, W, PAD, scale, ticks, Axes } from "./charts.js";
 
 const pct = (x) => `${Math.round(100 * x)}%`;
@@ -74,6 +74,21 @@ function LastResult({ turn }) {
   </div>`;
 }
 
+// Right answers in a row, newest first: ten segments that light up, then a full bar glows.
+function ComboMeter({ revealed }) {
+  let run = 0;
+  for (const t of revealed) {
+    if (t.score.correct !== true) break;
+    run += 1;
+  }
+  const lit = Math.min(run, 10);
+  return html`<div class=${"combo-meter" + (run >= 10 ? " full" : "")} aria-label=${`${run} right in a row`}>
+    ${Array.from({ length: 10 }, (_, i) => html`<${motion.span} key=${i} class=${i < lit ? "on" : ""}
+      animate=${i === lit - 1 ? { scaleY: [1, 1.8, 1] } : { scaleY: 1 }} transition=${{ duration: 0.3 }} />`)}
+    <strong>${run > 1 ? `x${run}` : ""}</strong>
+  </div>`;
+}
+
 function FastQuestion({ view, revealed, onAnswer }) {
   const v = view.visual;
   const q = view.question;
@@ -106,7 +121,8 @@ function FastQuestion({ view, revealed, onAnswer }) {
       <div class="row spread"><span class="badge">${q.category}</span>
         <${TargetRing} spent=${spent} target=${v.target} /></div>
       <form class="mt-form" onSubmit=${(e) => { e.preventDefault(); if (text.trim()) send(text); }}>
-        <label class="mt-prompt" for="mt-input">${q.prompt}</label>
+        <${motion.label} key=${q.id} class="mt-prompt" for="mt-input" initial=${{ scale: 1.5, opacity: 0, y: -12 }}
+          animate=${{ scale: 1, opacity: 1, y: 0 }} transition=${{ type: "spring", stiffness: 520, damping: 24 }}>${q.prompt}</${motion.label}>
         <input id="mt-input" ref=${input} type="text" inputmode="decimal" autocomplete="off" autoFocus
           value=${text} onInput=${(e) => setText(e.target.value)}
           onKeyDown=${(e) => { if (e.key === "Escape") { e.preventDefault(); send("skip"); } }} />
@@ -114,7 +130,14 @@ function FastQuestion({ view, revealed, onAnswer }) {
           <button type="button" onClick=${() => send("skip")}>Skip <kbd>Esc</kbd></button></div>
       </form>
       ${error && html`<p class="error" role="alert">${error}</p>`}
+      <${ComboMeter} revealed=${revealed} />
       <${LastResult} turn=${revealed[0]} />
+      <${AnimatePresence}>
+        ${revealed[0] && revealed[0].score.correct && revealed[0].score.points >= 0.999 && html`<${motion.div}
+          key=${"p" + revealed[0]._stamp} class="perfect" initial=${{ scale: 0.4, opacity: 0, rotate: -6 }}
+          animate=${{ scale: [0.4, 1.15, 1], opacity: [0, 1, 0] }} transition=${{ duration: 0.9, times: [0, 0.3, 1] }}>
+          Full points</${motion.div}>`}
+      </${AnimatePresence}>
     </div>`;
 }
 

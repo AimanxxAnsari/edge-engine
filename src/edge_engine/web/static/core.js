@@ -4,7 +4,7 @@
 // False when the CDN scripts did not load; app.js then shows the offline note.
 export const ready = Boolean(window.React && window.ReactDOM && window.htm);
 export const html = ready ? htm.bind(React.createElement) : null;
-export const { useState, useEffect, useRef } = window.React || {};
+export const { useState, useEffect, useRef, useMemo, useCallback } = window.React || {};
 
 // The engine adapter (D-044): a Pyodide version would replace only this function.
 export async function api(path, body) {

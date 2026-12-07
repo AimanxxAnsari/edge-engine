@@ -4,6 +4,7 @@
 // fraction is known (classic mode) or with training wheels (D-061).
 import { html, useState } from "./core.js";
 import { LineChart } from "./charts.js";
+import { motion } from "./fx.js";
 
 const pct = (f, d = 0) => `${(100 * f).toFixed(d)}%`;
 
@@ -23,13 +24,16 @@ const axisMoney = (x) => (x >= 1e4 ? money(x) : `$${x < 1 ? x.toFixed(2) : Math.
 
 const growth = (g) => (g === null ? "n/a" : `${g >= 0 ? "+" : ""}${g.toFixed(4)}`);
 
-function Coin({ heads, size = 56 }) {
+// The newest coin spins in the air and lands (`spin`); older ones sit still.
+function Coin({ heads, size = 56, spin = false }) {
   const label = heads === null ? "coin not flipped yet" : heads ? "heads" : "tails";
-  return html`<svg class=${"coin" + (heads === false ? " tails" : "")} width=${size} height=${size}
-    viewBox="0 0 56 56" role="img" aria-label=${label}>
+  return html`<${motion.svg} class=${"coin" + (heads === false ? " tails" : "")} width=${size} height=${size}
+    viewBox="0 0 56 56" role="img" aria-label=${label}
+    initial=${spin ? { rotateY: 1080, y: -60, scale: 0.8 } : false} animate=${{ rotateY: 0, y: 0, scale: 1 }}
+    transition=${{ type: "spring", stiffness: 120, damping: 14 }}>
     <circle cx="28" cy="28" r="25" />
     <text x="28" y="29" text-anchor="middle" dominant-baseline="central">${heads === null ? "?" : heads ? "H" : "T"}</text>
-  </svg>`;
+  </${motion.svg}>`;
 }
 
 // Same flips, every strategy: the name carries the final amount so the line is named and
@@ -173,7 +177,7 @@ function KellyVisual({ view, onMove }) {
   const q = view.question;
   const others = Object.keys(v.paths).length > 1;
   return html`
-    <div class="panel">
+    <div class="panel stage-panel">
       <div class="row spread">
         <h2>Flip ${v.flip + 1} of ${v.flips}</h2>
         <span class="muted">${v.p === null ? "bias hidden" : `heads ${pct(v.p)}`} · even money
@@ -184,7 +188,10 @@ function KellyVisual({ view, onMove }) {
           <span class="muted">started with ${money(v.start)}</span></div>
         <div class="kc-coins" aria-label="recent flips">
           ${v.outcomes.length === 0 ? html`<${Coin} heads=${null} />`
-            : v.outcomes.map((h, i) => html`<${Coin} key=${i} heads=${h} size=${i === v.outcomes.length - 1 ? 56 : 30} />`)}
+            : v.outcomes.map((h, i) => {
+              const last = i === v.outcomes.length - 1;
+              return html`<${Coin} key=${last ? "flip" + v.flip : v.flip + "-" + i} heads=${h} size=${last ? 56 : 30} spin=${last} />`;
+            })}
         </div>
       </div>
       ${v.mode === "unknown" && html`<p class="muted">${v.heads} heads, ${v.tails} tails so far.</p>`}

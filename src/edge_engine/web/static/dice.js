@@ -13,8 +13,9 @@ export function Die({ value }) {
   const label = value ? `die showing ${value}` : "die not rolled yet";
   return html`
     <${motion.svg} key=${value || "unrolled"} class="die" width="72" height="72" viewBox="0 0 72 72" role="img" aria-label=${label}
-      initial=${value ? { rotate: -200, scale: 0.6, opacity: 0 } : false} animate=${{ rotate: 0, scale: 1, opacity: 1 }}
-      transition=${{ type: "spring", stiffness: 260, damping: 16 }}>
+      initial=${value ? { rotateX: 540, rotateY: 300, y: -46, scale: 0.7, opacity: 0 } : false}
+      animate=${{ rotateX: 0, rotateY: 0, y: 0, scale: 1, opacity: 1 }}
+      transition=${{ type: "spring", stiffness: 190, damping: 15, mass: 0.9 }}>
       <rect x="2" y="2" width="68" height="68" rx="12" />
       ${value
         ? PIPS[value].map(([c, r], i) => html`<circle key=${i} cx=${18 + c * 18} cy=${18 + r * 18} r="6" />`)

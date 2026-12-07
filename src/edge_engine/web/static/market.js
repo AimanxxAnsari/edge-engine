@@ -1,7 +1,8 @@
 // Market making page: the items, your book, a price ladder for quoting, and the
 // end-of-game charts. Every number comes from the server; fair value, sd and the
 // distribution arrive only after you have answered them (D-058).
-import { html, useState } from "./core.js";
+import { html, useState, useEffect, useRef } from "./core.js";
+import { motion } from "./fx.js";
 import { Die } from "./dice.js";
 import { PlayingCard } from "./cards.js";
 import { num, H, W, PAD, scale, ticks, Axes, LineChart } from "./charts.js";
@@ -24,16 +25,25 @@ function Items({ v, labels }) {
   </div>`;
 }
 
-function Stat({ label, value, note }) {
-  return html`<div class="mm-stat"><span class="muted">${label}</span>
+// A figure that flashes green or red when it goes up or down (`level` is the number).
+function Stat({ label, value, note, level }) {
+  const last = useRef(level);
+  const [dir, setDir] = useState(null);
+  useEffect(() => {
+    if (level === undefined || level === null || last.current === null || last.current === undefined) { last.current = level; return; }
+    if (level !== last.current) setDir(level > last.current ? "up" : "down");
+    last.current = level;
+  }, [level]);
+  return html`<div class=${"mm-stat" + (dir ? " flash-" + dir : "")} key=${dir + String(level)}
+    onAnimationEnd=${() => setDir(null)}><span class="muted">${label}</span>
     <strong>${value === null ? html`<span class="muted">${note}</span>` : value}</strong></div>`;
 }
 
 function Book({ v }) {
   const after = "after you answer";
   return html`<div class="mm-stats">
-    <${Stat} label="Position" value=${`${signed(v.position, 0)} of ±${v.limit}`} />
-    <${Stat} label="Cash" value=${signed(v.cash)} />
+    <${Stat} label="Position" value=${`${signed(v.position, 0)} of ±${v.limit}`} level=${v.position} />
+    <${Stat} label="Cash" value=${signed(v.cash)} level=${v.cash} />
     <${Stat} label="Fair value" value=${v.fair === null ? null : num(v.fair)} note=${after} />
     <${Stat} label="Std dev" value=${v.sd === null ? null : v.sd.toFixed(2)} note=${after} />
     <${Stat} label="Marked P&L" value=${v.mark === null ? null : signed(v.mark)} note=${after} />
@@ -45,8 +55,16 @@ function LastRound({ r }) {
   const sold = r.trades.filter((t) => t.side === -1);
   const list = (ts) => ts.map((t) => num(t.price)).join(", ");
   const traded = `you bought ${bought.length}${bought.length ? ` (at ${list(bought)})` : ""} and sold ${sold.length}${sold.length ? ` (at ${list(sold)})` : ""}`;
-  return html`<p>Last round: ${r.trades.length === 0 ? "no trades" : traded}. Then ${r.item} was revealed.
-    <span class="muted"> Who was informed is shown at the end.</span></p>`;
+  return html`<div>
+    <div class="tape" aria-label="last round's trades">
+      ${r.trades.map((t, i) => html`<${motion.span} key=${r.item + i} class=${"ticket " + (t.side === 1 ? "buy" : "sell")}
+        initial=${{ x: -80, opacity: 0, scale: 0.8 }} animate=${{ x: 0, opacity: 1, scale: 1 }}
+        transition=${{ type: "spring", stiffness: 420, damping: 26, delay: 0.08 * i }}>
+        ${t.side === 1 ? "Bought" : "Sold"} ${num(t.price)}</${motion.span}>`)}
+    </div>
+    <p>Last round: ${r.trades.length === 0 ? "no trades" : traded}. Then ${r.item} was revealed.
+      <span class="muted"> Who was informed is shown at the end.</span></p>
+  </div>`;
 }
 
 // Exact distribution of the sum, with fair value marked. Sent only after the sd answer.
@@ -193,7 +211,7 @@ function MarketVisual({ view, onMove }) {
   const q = view.question;
   const what = v.kind === "dice" ? "dice" : "cards";
   return html`
-    <div class="panel">
+    <div class="panel stage-panel">
       <div class="row spread">
         <h2>Round ${v.shown + 1} of ${v.n}: sum of ${v.n} ${what}</h2>
         <span class="muted">${v.bots} traders a round, about ${Math.round(100 * v.informed_share)}% informed</span>
