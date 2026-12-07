@@ -862,3 +862,26 @@ Checks:
 *Found while trying it:* the toggles sat beside the wordmark on the start page; the rank card came after the review panels; the top bar overflowed on a phone; the glass panels hid the blackjack and poker felt; the rank line was missing a space.
 
 Not checked: how the sounds actually sound (headless Chrome has no speakers), and Safari or Firefox.
+
+
+---
+
+## 2026-12-07 - The stage layout and game-specific motion
+
+The user asked for an exceptional, more game-like design: nicer animations for chess and every other game, the main game box in the centre with supporting boxes at the sides, packages allowed. Choices made with the user: the game and its question in the centre with two rails, all four sets of game animations, and no XP, levels or badges (effort on the games and layout).
+
+**[DECISION] D-075: the stage.** Three columns: status and the game's supporting panels on the left, the game with its question card (the action bar) in the centre, the reveals on the right. Game entries gained an optional `Side` component for the left rail; the chess review graph and move list, the blackjack chart and last hand, and the poker decision bars and last hand moved there. Finished games and the timed mental maths flow stay in one column.
+
+**[DECISION] D-076: chess motion built in-house.** Checked first: chessground (the Lichess board) is GPL-3, which would put this MIT project under the GPL; react-chessboard is MIT but ships only a CommonJS build that needs a bundler (D-056). So the board uses Framer Motion: pieces get lasting identities by matching each new square to the nearest piece of the same kind that left one, then slide; dragging uses Framer Motion's drag with the drop square worked out from the pointer. The board is no longer remounted for each screen (it was keyed by `screen_id`), which would have reset every piece.
+
+**[DECISION] D-077: the best-move arrow uses only revealed facts.** `ChessState.best_moves` records the engine's best move and its squares at each decision; `visual.hint` sends the one for your last move, which the reveal has already named, and nothing for a move you took back.
+
+**[DECISION] D-078: backgammon flights from stack counts.** Checkers are identical, so the board pairs, per side, the places that lost checkers with those that gained them, and flies a checker between their stack tops while the arriving one stays hidden.
+
+**[WORK] Built.** `chess.js` (piece tracking, drag, trays, check pulse, arrow, eval bar spring, side rail), `table.js` (chips, chip stacks, shoe, net banner), dealing and flipping cards, blackjack and poker tables, backgammon flights, 3D dice and coin, market tickets and flashing figures, the mental maths combo meter, prompt and full-points flash, and the stage layout and status panel in the shell. 435 tests pass with `--runslow` (1 new); ruff clean.
+
+Checks:
+- **Hint:** nothing before your first move; afterwards it names the best move and its real squares and whether you played it; nothing after a takeback.
+- **In a real browser** (headless Chrome with real mouse events, not in CI): chess by drag (e2-e4 played), an illegal drag (nothing played), clicks (Nf3), and a capture landing in the tray, at desktop and phone width; backgammon turns played by clicking checkers, with flights; full market, Kelly and mental maths games; blackjack and poker tables; light and dark; no script errors or console warnings and no sideways scrolling.
+
+Not checked: Safari and Firefox; touch dragging on a real phone (the drag test used a mouse at phone width).

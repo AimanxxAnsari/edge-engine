@@ -1,6 +1,7 @@
 // Poker page: Kuhn and Leduc tables, Hold'em spots.
 import { html } from "./core.js";
 import { PlayingCard } from "./cards.js";
+import { ChipStack, NetBanner } from "./table.js";
 
 const pct = (x) => `${(100 * x).toFixed(1)}%`;
 const signed = (x) => `${x > 0 ? "+" : ""}${x.toFixed(3)}`;
@@ -8,21 +9,27 @@ const signed = (x) => `${x > 0 ? "+" : ""}${x.toFixed(3)}`;
 function PokerTable({ v }) {
   const bot = { cfr: "equilibrium (CFR)", station: "calling station", maniac: "maniac" }[v.bot];
   return html`
-    <div class="panel felt">
+    <div class="panel felt stage-panel table">
+      <${NetBanner} net=${v.net} unit=" chips" />
       <div class="row spread">
         <h2>${v.mode === "kuhn" ? "Kuhn" : "Leduc"} hand ${v.hand + 1} of ${v.hands}</h2>
         <span>net ${v.net > 0 ? "+" : ""}${v.net} chips · bot: ${bot}</span>
       </div>
-      <div class="pk-row">
-        <div class="pk-seat"><${PlayingCard} card=${null} /><span>Bot · put in ${v.paid.bot}</span></div>
-        ${v.mode === "leduc" && html`
-          <div class="pk-seat">
-            ${v.public ? html`<${PlayingCard} card=${v.public} />` : html`<div class="pk-empty">public card after round 1</div>`}
+      <div class="pk-oval">
+        <div class="pk-seat-row">
+          <div class="pk-seat"><${PlayingCard} key=${"bot" + v.hand} card=${null} /><span>Bot</span></div>
+          <${ChipStack} amount=${v.paid.bot} label="in" />
+        </div>
+        <div class="pk-middle">
+          ${v.mode === "leduc" && html`<div class="pk-seat">
+            ${v.public ? html`<${PlayingCard} card=${v.public} flip=${true} />` : html`<div class="pk-empty">public card after round 1</div>`}
             <span>Public</span></div>`}
-        <div class="pk-seat pk-pot"><strong>Pot ${v.pot}</strong></div>
-      </div>
-      <div class="pk-row">
-        <div class="pk-seat"><${PlayingCard} card=${v.you} /><span>You · act ${v.seat} · put in ${v.paid.you}</span></div>
+          <div class="pk-pot"><${ChipStack} amount=${v.pot} label="pot" max=${10} /></div>
+        </div>
+        <div class="pk-seat-row">
+          <div class="pk-seat"><${PlayingCard} key=${"you" + v.hand} card=${v.you} /><span>You · act ${v.seat}</span></div>
+          <${ChipStack} amount=${v.paid.you} label="in" />
+        </div>
       </div>
       ${v.log.map((line, i) => html`<p key=${i}>${line}</p>`)}
     </div>`;
@@ -95,15 +102,21 @@ function SpotTable({ v }) {
 function PokerVisual({ view }) {
   const v = view.visual;
   if (v.mode === "spots") return v.done ? null : html`<${SpotTable} v=${v} />`;
-  return html`
-    ${!v.done && html`<${PokerTable} v=${v} />`}
-    ${v.last_decision && html`<${DecisionBars} d=${v.last_decision} />`}
+  return html`${!v.done && html`<${PokerTable} v=${v} />`}`;
+}
+
+// Your last decision's EVs and mix, and the last hand, sit in the side rail.
+function PokerSide({ view }) {
+  const v = view.visual;
+  if (v.mode === "spots") return null;
+  return html`${v.last_decision && html`<${DecisionBars} d=${v.last_decision} />`}
     ${v.previous && html`<${PokerPrevious} p=${v.previous} />`}`;
 }
 
 // What the shell needs to know about this game (see GAMES in app.js).
 export default {
   Visual: PokerVisual,
+  Side: PokerSide,
   screen: false,
   options: [
     { key: "mode", label: "Mode", choices: ["kuhn", "leduc", "spots"], value: "kuhn" },

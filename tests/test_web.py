@@ -16,6 +16,7 @@ from edge_engine.core import Kind
 from edge_engine.loop import Session
 from edge_engine.modules import get_module
 from edge_engine.modules.backgammon import shots as bg_shots
+from edge_engine.modules.chess.board import Board, move_from, move_to, square_name
 from edge_engine.modules.mental.questions import fmt as mental_fmt
 from edge_engine.modules.mental.questions import solve as mental_solve
 from edge_engine.storage import Store
@@ -1085,6 +1086,23 @@ def test_chess_takeback_restores_the_position_and_keeps_the_score():
     s.answer(first.choices[-1], 1.0)  # play on from the old position
     assert s.state.sans[0] == first.choices[-1]
     assert "took back 2 moves" in s.finish().summary
+
+
+def test_chess_hint_names_the_best_move_only_after_the_reveal():
+    s = Session(get_module("chess"), seed=1, config={"depth": 1, "score_depth": 1})
+    assert s.module.visual(s.state)["hint"] is None  # nothing before your first move
+    q = s.question
+    values = s.module._move_values(s.state)
+    best = max(values, key=values.get)
+    s.answer(q.choices[0], 1.0)
+    hint = s.module.visual(s.state)["hint"]
+    assert hint["san"] == best and hint["played"] == q.choices[0]
+    assert hint["best"] == (q.choices[0] == best)
+    start = Board()
+    m = start.parse_san(best)
+    assert (hint["from"], hint["to"]) == (square_name(move_from(m)), square_name(move_to(m)))
+    s.undo()
+    assert s.module.visual(s.state)["hint"] is None  # a taken-back move shows no arrow
 
 
 def test_takebacks_are_chess_play_only_and_need_a_live_game():

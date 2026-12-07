@@ -96,7 +96,7 @@ function AnswerInput({ q, value, setValue, onSubmit, busy, boardAnswers }) {
   </form>`;
 }
 
-function QuestionCard({ view, cardKey, boardAnswers, pending, onAnswer, onCheck, onUndo }) {
+function QuestionCard({ view, cardKey, boardAnswers, pending, onAnswer, onCheck, onUndo, cls = "" }) {
   const q = view.question;
   const [value, setValue] = useState(q.kind === "interval" ? " " : "");
   const [error, setError] = useState("");
@@ -140,7 +140,7 @@ function QuestionCard({ view, cardKey, boardAnswers, pending, onAnswer, onCheck,
 
   return html`
     ${view.aid && html`<${AidPanel} aid=${view.aid} />`}
-    <div class="panel">
+    <div class=${"panel " + cls}>
       <div class="row spread">
         <span class="badge">${q.category.replace(/-/g, " ")}</span>
         <${Timer} start=${start.current} target=${q.kind === "speed" ? q.target_seconds : null} />
@@ -362,7 +362,30 @@ function Picker({ games, onStart, error }) {
     </section>`)}`;
 }
 
-function Play({ view, batches, revealedIds, streak, onAnswer, onCheck, onUndo, onQuit, onBack, onAgain }) {
+// The left rail's status: what the top bar shows, plus accuracy and the streak against
+// your best this session. Every number comes from answers the server has scored.
+function Status({ view, batches, streak, best }) {
+  const turns = batches.flat().filter((t) => t.score.correct !== null && t.score.correct !== undefined);
+  const right = turns.filter((t) => t.score.correct).length;
+  const next = Math.max(5, Math.ceil((streak + 1) / 5) * 5);
+  return html`<div class="panel status">
+    <h2>Status</h2>
+    <dl>
+      <dt>Answers</dt><dd>${view.answered}</dd>
+      <dt>Points</dt><dd>${fmtPoints(view.points)}</dd>
+      <dt>Right</dt><dd>${turns.length ? `${right} of ${turns.length}` : "-"}</dd>
+      <dt>Best streak</dt><dd>${best}</dd>
+    </dl>
+    <div class="streak-meter" aria-label=${`streak ${streak}, next mark ${next}`}>
+      <span>Streak ${streak} of ${next}</span>
+      <div class="pk-bar"><${motion.div} class="pk-fill" initial=${false}
+        animate=${{ width: `${(100 * streak) / next}%` }} transition=${{ type: "spring", stiffness: 200, damping: 24 }} /></div>
+    </div>
+    ${view.wheels && html`<p class="muted">Training wheels: logged apart from your stats.</p>`}
+  </div>`;
+}
+
+function Play({ view, batches, revealedIds, streak, best, onAnswer, onCheck, onUndo, onQuit, onBack, onAgain }) {
   const game = GAMES[view.game];
   // A game may run its own question flow (the timed mental maths sprint), in which case it
   // gets the raw answer call and draws its own results instead of the shared card.
@@ -391,17 +414,24 @@ function Play({ view, batches, revealedIds, streak, onAnswer, onCheck, onUndo, o
       <p class="muted">Seed ${view.seed}</p>
     </div>`;
   }
-  return html`${desk}<div class="play-grid">
-    <div class="play-main">
+  // The stage: the game and its question in the centre, status and the game's own
+  // supporting panels on the left, the reveals on the right.
+  return html`${desk}<div class="stage">
+    <section class="centre" aria-label="game">
       ${visual}
       ${game.screen && view.screen && html`<p class="pre panel">${view.screen}</p>`}
-    </div>
-    <aside class="play-side">
-      <${QuestionCard} key=${cardKey} cardKey=${cardKey} view=${view}
+      <${QuestionCard} key=${cardKey} cardKey=${cardKey} view=${view} cls="action-bar"
         boardAnswers=${!!game.boardAnswers} pending=${pending}
         onAnswer=${onAnswer} onCheck=${onCheck} onUndo=${canUndo ? onUndo : null} />
-      <${Reveals} batches=${batches} />
+    </section>
+    <aside class="rail-left" aria-label="status">
+      <${Status} view=${view} batches=${batches} streak=${streak} best=${best} />
+      ${game.Side && html`<${game.Side} view=${view} revealed=${batches.flat()} />`}
       <p class="muted">Seed ${view.seed}</p>
+    </aside>
+    <aside class="rail-right" aria-label="answers">
+      ${batches.length ? html`<${Reveals} batches=${batches} />`
+        : html`<div class="panel"><h2>Answers</h2><p class="muted">Each answer is checked against the exact engine and explained here.</p></div>`}
     </aside>
   </div>`;
 }
@@ -412,6 +442,7 @@ function App() {
   const [batches, setBatches] = useState([]); // newest first
   const [error, setError] = useState("");
   const [streak, setStreak] = useState(0); // right answers in a row this session
+  const [best, setBest] = useState(0);
   const lastStart = useRef(null);
   const stamps = useRef(0);
   const settings = useSettings();
@@ -427,6 +458,7 @@ function App() {
       lastStart.current = { ...req, seed: null }; // "play again" is a fresh game
       setBatches([]);
       setStreak(0);
+      setBest(0);
       setView(v);
     } catch (e) {
       setError(e.message);
@@ -438,10 +470,14 @@ function App() {
     // A stamp per revealed answer: a stable key, and each answer's effects fire once.
     for (const turn of r.revealed) turn._stamp = ++stamps.current;
     if (r.revealed.length) setBatches((b) => [r.revealed, ...b]);
-    setStreak((s) => r.revealed.reduce((run, turn) => {
-      if (turn.kind === "probability") return run; // forecasts are not right or wrong
-      return turn.score.correct === true ? run + 1 : 0;
-    }, s));
+    setStreak((s) => {
+      const run = r.revealed.reduce((n, turn) => {
+        if (turn.kind === "probability") return n; // forecasts are not right or wrong
+        return turn.score.correct === true ? n + 1 : 0;
+      }, s);
+      setBest((b) => Math.max(b, run));
+      return run;
+    });
     setView(r);
   }
 
@@ -466,7 +502,7 @@ function App() {
   const revealedIds = new Set(batches.flat().map((t) => t.question_id));
   // Screens cross-fade; "always" turns Framer Motion off with the motion toggle.
   const screen = view
-    ? html`<${Play} view=${view} batches=${batches} revealedIds=${revealedIds} streak=${streak}
+    ? html`<${Play} view=${view} batches=${batches} revealedIds=${revealedIds} streak=${streak} best=${best}
         onAnswer=${answer} onCheck=${check} onUndo=${undo} onQuit=${quit}
         onBack=${() => setView(null)} onAgain=${() => start(lastStart.current)} />`
     : html`<${Picker} games=${games} onStart=${start} error=${error} />`;

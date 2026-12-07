@@ -1,5 +1,6 @@
 // Backgammon page: board you click to move.
-import { html, useState } from "./core.js";
+import { html, useState, useEffect, useRef } from "./core.js";
+import { motion, motionAllowed, play } from "./fx.js";
 import { Die } from "./dice.js";
 
 // Geometry: 12 point columns, a bar in the middle and a bear-off tray on the right.
@@ -34,9 +35,45 @@ function moveText(m) {
   return `${m.src === 25 ? "bar" : m.src}/${m.dst === 0 ? "off" : m.dst}`;
 }
 
-function Checkers({ n, x, top, mine, label }) {
+// Where the top checker of a stack sits, for each place a checker can be.
+const BAR_X = 6 * PW + BARW / 2;
+const TRAY_X = 12 * PW + BARW + TRAYW / 2;
+function stackTop(place, count, mine) {
+  if (place === "bar") return { x: BAR_X, y: BH / 2 + (mine ? 40 : -40) };
+  if (place === "off") return { x: TRAY_X, y: mine ? BH - 40 : 40 };
+  const p = Number(place);
+  const i = Math.max(0, Math.min(count, 5) - 1);
+  return { x: pointX(p) + PW / 2, y: isTop(p) ? CR + 2 + i * 2 * CR : BH - CR - 2 - i * 2 * CR };
+}
+
+// Checker counts by place for one side: points 1-24, the bar and borne off.
+function places(b, mine) {
+  const out = { bar: mine ? b.bar : b.opp_bar, off: mine ? b.off : b.opp_off };
+  b.points.forEach((n, i) => { out[i + 1] = mine ? Math.max(n, 0) : Math.max(-n, 0); });
+  return out;
+}
+
+// Pair the places that lost checkers with those that gained them, so each moved checker
+// can fly from its old stack to its new one (yours, the bot's, hits and bearing off).
+function flights(prev, next) {
+  const out = [];
+  for (const mine of [true, false]) {
+    const a = places(prev, mine);
+    const b = places(next, mine);
+    const from = [];
+    const to = [];
+    for (const k of Object.keys(b)) {
+      for (let i = b[k]; i < a[k]; i++) from.push(stackTop(k, i + 1, mine));
+      for (let i = a[k]; i < b[k]; i++) to.push({ ...stackTop(k, i + 1, mine), place: k });
+    }
+    for (let i = 0; i < Math.min(from.length, to.length); i++) out.push({ from: from[i], to: to[i], mine });
+  }
+  return out;
+}
+
+function Checkers({ n, x, top, mine, label, landing = 0 }) {
   const count = Math.abs(n);
-  const shown = Math.min(count, 5);
+  const shown = Math.min(count, 5) - Math.min(landing, Math.min(count, 5));
   const out = [];
   for (let i = 0; i < shown; i++) {
     const cy = top ? CR + 2 + i * 2 * CR : BH - CR - 2 - i * 2 * CR;
@@ -50,14 +87,31 @@ function Checkers({ n, x, top, mine, label }) {
   return out;
 }
 
-function BgBoard({ v, tree, onMove, disabled }) {
+function BgBoard({ v, tree, onMove, disabled, screen }) {
   const [moves, setMoves] = useState([]); // moves made so far, as parsed keys
   const [selected, setSelected] = useState(null);
+  const [flying, setFlying] = useState([]); // checkers in the air
+  useEffect(() => { setMoves([]); setSelected(null); }, [screen]);
   let node = tree;
   for (const m of moves) node = node ? node.next[m.key] : null;
   const options = node ? Object.keys(node.next).map(parseKey) : [];
   let board = v;
   for (const m of moves) board = applyMove(board, m);
+  const shownRef = useRef(null);
+  const sig = JSON.stringify([board.points, board.bar, board.opp_bar, board.off, board.opp_off]);
+  useEffect(() => {
+    const prev = shownRef.current;
+    shownRef.current = board;
+    if (!prev || !motionAllowed()) return undefined;
+    const f = flights(prev, board).map((x, i) => ({ ...x, key: sig + i }));
+    if (!f.length) return undefined;
+    setFlying(f);
+    play("click");
+    const t = setTimeout(() => setFlying([]), 520);
+    return () => clearTimeout(t);
+  }, [sig]);
+  const landing = {};
+  for (const f of flying) landing[(f.mine ? "m" : "t") + f.to.place] = (landing[(f.mine ? "m" : "t") + f.to.place] || 0) + 1;
   const sources = new Set(options.map((m) => m.src));
   // Two dice can take a checker to the same place (bearing off); use the smaller one.
   const targets = new Map();
@@ -103,7 +157,8 @@ function BgBoard({ v, tree, onMove, disabled }) {
         : null;
       stacks.push(html`<g key=${"c" + p} onClick=${() => clickPoint(p)}
         class=${sources.has(p) && tree && !disabled ? "movable" : ""}>
-        <${Checkers} n=${n} x=${x + PW / 2} top=${top} mine=${n > 0} label=${label} /></g>`);
+        <${Checkers} n=${n} x=${x + PW / 2} top=${top} mine=${n > 0} label=${label}
+          landing=${landing[(n > 0 ? "m" : "t") + p] || 0} /></g>`);
     }
     if (targets.has(p)) {
       const cy = top ? TRI - 12 : BH - TRI + 12;
@@ -135,6 +190,9 @@ function BgBoard({ v, tree, onMove, disabled }) {
         ${targets.has(0) && html`<circle cx=${trayX + TRAYW / 2} cy=${BH - 50} r="9" class="target"
           onClick=${() => clickPoint(0)} />`}
         ${marks}
+        ${flying.map((f, i) => html`<${motion.circle} key=${f.key} r=${CR - 1} class=${"checker flyer " + (f.mine ? "me" : "them")}
+          initial=${{ cx: f.from.x, cy: f.from.y, scale: 1 }} animate=${{ cx: f.to.x, cy: f.to.y, scale: [1, 1.25, 1] }}
+          transition=${{ duration: 0.42, ease: "easeInOut", delay: i * 0.06 }} />`)}
       </svg>
       ${tree && html`
         <div class="row">
@@ -181,13 +239,13 @@ function BackgammonVisual({ view, onMove }) {
   }
   const kindName = { shots: "Count the shots", bearoff: "Bear-off" }[v.kind];
   return html`
-    <div class="panel">
+    <div class="panel stage-panel">
       <div class="row spread">
         <h2>${head}${kindName ? `: ${kindName}` : ""}</h2>
         <span class="muted">${v.mode === "play" ? `net ${v.net > 0 ? "+" : ""}${v.net} against the ${v.bot} bot` : "you are X (dark), moving to point 1"}</span>
       </div>
       ${(v.log || []).map((l, i) => html`<p key=${i} class="muted">${l}</p>`)}
-      <${BgBoard} key=${view.screen_id} v=${v} tree=${canMove ? v.tree : null}
+      <${BgBoard} screen=${view.screen_id} v=${v} tree=${canMove ? v.tree : null}
         onMove=${onMove} disabled=${!canMove} />
       ${v.pips && html`<p class="muted">Training wheels: pips you ${v.pips.you}, bot ${v.pips.bot}.
         Numbers under your single checkers are the rolls of 36 that hit them.</p>`}

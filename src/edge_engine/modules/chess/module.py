@@ -119,6 +119,8 @@ class ChessState:
     marks: list[tuple[int, int]] = field(default_factory=list)
     takebacks: int = 0
     taken: list[int] = field(default_factory=list)  # reviews of moves you took back
+    # (san, from, to) of the engine's best move at each of your decisions, for the page's arrow
+    best_moves: list[tuple[str, str, str]] = field(default_factory=list)
 
 
 class Chess(GameModule):
@@ -242,6 +244,13 @@ class Chess(GameModule):
 
     def is_terminal(self, s: ChessState) -> bool:
         return s.done
+
+    def _hint(self, s: ChessState) -> dict[str, Any] | None:
+        if not s.reviews or not s.best_moves or (len(s.reviews) - 1) in s.taken:
+            return None
+        played = s.reviews[-1][0]
+        san, frm, to = s.best_moves[-1]
+        return {"san": san, "from": frm, "to": to, "played": played, "best": played == san}
 
     def can_undo(self, s: ChessState) -> bool:
         return s.mode == "play" and not s.done and bool(s.marks)
@@ -391,6 +400,9 @@ class Chess(GameModule):
             s.pending = answer
             values = self._move_values(s)
             best = max(values.values())
+            best_san = max(values, key=values.get)
+            bm = s.board.parse_san(best_san)
+            s.best_moves.append((best_san, square_name(move_from(bm)), square_name(move_to(bm))))
             s.reviews.append(
                 (
                     answer,
@@ -434,6 +446,8 @@ class Chess(GameModule):
             result=s.result,
             can_undo=self.can_undo(s),
             takebacks=s.takebacks,
+            # The best move at your last decision: the reveal already named it.
+            hint=self._hint(s),
             # Win% for you after each of your moves: already revealed, so safe to show.
             review=[
                 {"san": san, "best": best, "played": played, "label": label, "taken": i in s.taken}
