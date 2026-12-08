@@ -121,6 +121,8 @@ class ChessState:
     taken: list[int] = field(default_factory=list)  # reviews of moves you took back
     # (san, from, to) of the engine's best move at each of your decisions, for the page's arrow
     best_moves: list[tuple[str, str, str]] = field(default_factory=list)
+    start_fen: str = ""  # where the game began, so the page can replay it
+    review_plies: list[int] = field(default_factory=list)  # moves played before each review's move
 
 
 class Chess(GameModule):
@@ -143,6 +145,7 @@ class Chess(GameModule):
         s = ChessState(
             mode=mode,
             board=Board(str(config["fen"])) if config.get("fen") else Board(),
+            start_fen=str(config["fen"]) if config.get("fen") else Board().fen(),
             hero=WHITE if colour == "white" else BLACK,
             depth=depth,
             score_depth=int(config.get("score_depth", 2)),
@@ -244,6 +247,16 @@ class Chess(GameModule):
 
     def is_terminal(self, s: ChessState) -> bool:
         return s.done
+
+    def _history(self, s: ChessState) -> list[dict[str, Any]]:
+        """The position before any move, then after each move of the game, in order."""
+        b = Board(s.start_fen)
+        flip = s.hero == BLACK
+        out = [{**_board_view(b, flip), "san": None}]
+        for san in s.sans:
+            b.make(b.parse_san(san))
+            out.append({**_board_view(b, flip), "san": san})
+        return out
 
     def _hint(self, s: ChessState) -> dict[str, Any] | None:
         if not s.reviews or not s.best_moves or (len(s.reviews) - 1) in s.taken:
@@ -397,6 +410,7 @@ class Chess(GameModule):
         s.right += bool(score.correct)
         if q.category == "chess-move":
             s.marks.append((len(s.sans), len(s.reviews)))
+            s.review_plies.append(len(s.sans))
             s.pending = answer
             values = self._move_values(s)
             best = max(values.values())
@@ -448,9 +462,19 @@ class Chess(GameModule):
             takebacks=s.takebacks,
             # The best move at your last decision: the reveal already named it.
             hint=self._hint(s),
+            # Every position of the game so far, for the page's replay: all already played.
+            history=self._history(s),
             # Win% for you after each of your moves: already revealed, so safe to show.
             review=[
-                {"san": san, "best": best, "played": played, "label": label, "taken": i in s.taken}
+                {
+                    "san": san,
+                    "best": best,
+                    "played": played,
+                    "label": label,
+                    "taken": i in s.taken,
+                    # the position just after this move; none for a move taken back
+                    "ply": None if i in s.taken else s.review_plies[i] + 1,
+                }
                 for i, (san, best, played, label) in enumerate(s.reviews)
             ],
         )
