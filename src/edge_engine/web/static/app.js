@@ -331,10 +331,30 @@ function Desk({ onHome, title, figures = [], streak = 0, children }) {
   </header>`;
 }
 
+function Featured({ game, wheels, seed, onStart }) {
+  const n = seed.trim() === "" ? null : parseInt(seed, 10);
+  return html`<${motion.section} class="featured panel" initial=${{ opacity: 0, scale: 0.98 }} animate=${{ opacity: 1, scale: 1 }}
+    transition=${{ duration: 0.4, ease: "easeOut" }}>
+    <${motion.div} class="featured-emblem" animate=${{ y: [0, -8, 0], rotate: [0, -3, 0] }}
+      transition=${{ duration: 5, repeat: Infinity, ease: "easeInOut" }}><${Emblem} name=${game.name} size=${120} /></${motion.div}>
+    <div>
+      <span class="badge">Today's pick</span>
+      <h2>${game.title}</h2>
+      <p>${TEACHES[game.name] || ""}</p>
+      <button class="primary big" onClick=${() => { play("start"); onStart({ game: game.name, wheels, seed: Number.isFinite(n) ? n : null, options: {} }); }}>
+        Play ${game.title}</button>
+    </div>
+  </${motion.section}>`;
+}
+
 function Picker({ games, onStart, error }) {
   const [wheels, setWheels] = useState(false);
   const [seed, setSeed] = useState("");
   const byName = Object.fromEntries(games.map((g) => [g.name, g]));
+  // A different featured game each day, picked from the date so it is the same all day.
+  const all = SHELVES.flatMap((s) => s.games);
+  const day = Math.floor(Date.now() / 86400000);
+  const featured = all[day % all.length];
   return html`
     <${Desk} onHome=${() => {}} />
     <section class="intro">
@@ -353,6 +373,7 @@ function Picker({ games, onStart, error }) {
     ${wheels && html`<p class="muted">With training wheels you see each answer before you commit, and the
       session is logged apart from your normal stats.</p>`}
     ${error && html`<p class="error" role="alert">${error}</p>`}
+    ${featured && byName[featured] && html`<${Featured} game=${byName[featured]} wheels=${wheels} seed=${seed} onStart=${onStart} />`}
     ${SHELVES.map((shelf) => html`<section key=${shelf.title} class="shelf">
       <h2>${shelf.title}</h2>
       <div class="games">
@@ -385,6 +406,23 @@ function Status({ view, batches, streak, best }) {
   </div>`;
 }
 
+// The arena's banner: the game's emblem drawn large, its name and what it trains.
+function Banner({ view }) {
+  const opts = Object.entries(view.visual && view.visual.mode ? { mode: view.visual.mode } : {});
+  return html`<${motion.header} class="arena-head" initial=${{ opacity: 0, y: -12 }} animate=${{ opacity: 1, y: 0 }}
+    transition=${{ duration: 0.35, ease: "easeOut" }}>
+    <div class="arena-emblem"><${Emblem} name=${view.game} size=${64} /></div>
+    <div>
+      <h1>${view.title}</h1>
+      <p>${TEACHES[view.game] || ""}</p>
+    </div>
+    <div class="arena-tags">
+      ${opts.map(([k, v]) => html`<span key=${k} class="badge">${v}</span>`)}
+      ${view.wheels && html`<span class="badge">training wheels</span>`}
+    </div>
+  </${motion.header}>`;
+}
+
 function Play({ view, batches, revealedIds, streak, best, onAnswer, onCheck, onUndo, onQuit, onBack, onAgain }) {
   const game = GAMES[view.game];
   // A game may run its own question flow (the timed mental maths sprint), in which case it
@@ -406,7 +444,7 @@ function Play({ view, batches, revealedIds, streak, best, onAnswer, onCheck, onU
   </${Desk}>`;
   // Finished games and the timed sprint read top to bottom in one column.
   if (view.done || own) {
-    return html`${desk}<div class="play-grid single">
+    return html`${desk}<${Banner} view=${view} /><div class="play-grid single">
       ${view.done && html`<${Summary} result=${view.result} onBack=${onBack} onAgain=${onAgain}
         showText=${game.summaryText !== false} />`}
       ${visual}
@@ -416,7 +454,7 @@ function Play({ view, batches, revealedIds, streak, best, onAnswer, onCheck, onU
   }
   // The stage: the game and its question in the centre, status and the game's own
   // supporting panels on the left, the reveals on the right.
-  return html`${desk}<div class="stage">
+  return html`${desk}<${Banner} view=${view} /><div class="stage">
     <section class="centre" aria-label="game">
       ${visual}
       ${game.screen && view.screen && html`<p class="pre panel">${view.screen}</p>`}
