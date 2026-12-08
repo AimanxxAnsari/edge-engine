@@ -1,7 +1,7 @@
 // Mental maths page. Timed modes (sprint, test) run their own fast flow: a big prompt, an
 // input that stays focused, Enter to answer, Esc to skip, and a one-line result with the
 // working one click away (D-065). Untimed practice uses the shared question card.
-import { html, useState, useEffect, useRef } from "./core.js";
+import { html, useState, useEffect, useRef, api } from "./core.js";
 import { useFeedback, motion, AnimatePresence } from "./fx.js";
 import { H, W, PAD, scale, ticks, Axes } from "./charts.js";
 
@@ -48,14 +48,23 @@ function Header({ v, left }) {
 }
 
 // A ring that fills up to this question's target time.
+// Three rings, one inside the other. The outer fills amber up to the target time; past it, it
+// turns red and the next ring starts filling red inside it, then the innermost.
 function TargetRing({ spent, target }) {
-  const f = Math.min(1, spent / target);
-  const r = 16;
-  const c = 2 * Math.PI * r;
-  return html`<svg class=${"mt-ring" + (spent > target ? " over" : "")} width="40" height="40" viewBox="0 0 40 40"
-    role="img" aria-label=${`${spent.toFixed(0)} of ${target} seconds`}>
-    <circle cx="20" cy="20" r=${r} class="track" />
-    <circle cx="20" cy="20" r=${r} class="fill" stroke-dasharray=${`${f * c} ${c}`} transform="rotate(-90 20 20)" />
+  const rings = [21, 15, 9];
+  const lap = spent / target;
+  return html`<svg class="mt-ring" width="52" height="52" viewBox="0 0 52 52" role="img"
+    aria-label=${`${spent.toFixed(0)} seconds; target ${target}`}>
+    ${rings.map((r, k) => {
+      const c = 2 * Math.PI * r;
+      const f = Math.max(0, Math.min(1, lap - k));
+      const late = k > 0 || lap > 1;
+      return html`<g key=${k}>
+        <circle cx="26" cy="26" r=${r} class="track" />
+        ${f > 0 && html`<circle cx="26" cy="26" r=${r} class=${"fill" + (late ? " late" : "")}
+          stroke-dasharray=${`${f * c} ${c}`} transform="rotate(-90 26 26)" />`}
+      </g>`;
+    })}
   </svg>`;
 }
 
@@ -112,6 +121,19 @@ function FastQuestion({ view, revealed, onAnswer }) {
       if (input.current) input.current.focus();
     }
   }
+  // Ask the server whether the text so far is right; submit the moment it is. Only the
+  // newest probe counts, so a slow reply never submits text you have already changed.
+  const probes = useRef(0);
+  async function probe(value) {
+    const mine = ++probes.current;
+    if (!value.trim()) return;
+    try {
+      const r = await api(`/api/sessions/${view.id}/probe`, { text: value });
+      if (r.match && mine === probes.current) send(value);
+    } catch (e) {
+      /* a failed probe only means no auto-submit; Enter still works */
+    }
+  }
   // When the session clock runs out mid-question, the question is skipped.
   useEffect(() => { if (left <= 0) send("skip"); }, [left <= 0]);
 
@@ -124,10 +146,10 @@ function FastQuestion({ view, revealed, onAnswer }) {
         <${motion.label} key=${q.id} class="mt-prompt" for="mt-input" initial=${{ scale: 1.5, opacity: 0, y: -12 }}
           animate=${{ scale: 1, opacity: 1, y: 0 }} transition=${{ type: "spring", stiffness: 520, damping: 24 }}>${q.prompt}</${motion.label}>
         <input id="mt-input" ref=${input} type="text" inputmode="decimal" autocomplete="off" autoFocus
-          value=${text} onInput=${(e) => setText(e.target.value)}
+          value=${text} onInput=${(e) => { setText(e.target.value); probe(e.target.value); }}
           onKeyDown=${(e) => { if (e.key === "Escape") { e.preventDefault(); send("skip"); } }} />
-        <div class="row"><button class="primary">Answer</button>
-          <button type="button" onClick=${() => send("skip")}>Skip <kbd>Esc</kbd></button></div>
+        <div class="row"><button type="button" class="quiet" onClick=${() => send("skip")}>Skip <kbd>Esc</kbd></button>
+          <span class="muted">The right answer goes in by itself; Enter sends anything else.</span></div>
       </form>
       ${error && html`<p class="error" role="alert">${error}</p>`}
       <${ComboMeter} revealed=${revealed} />
