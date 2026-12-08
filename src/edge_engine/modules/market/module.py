@@ -35,6 +35,11 @@ class MarketState:
     answered: set[str] = field(default_factory=set)  # categories answered this round
     quotes: list[tuple[int, Fraction, Fraction]] = field(default_factory=list)
     path: list[tuple[int, Fraction]] = field(default_factory=list)  # (position, mark) per round
+    # Quick mode: many one-item contracts, each quoted once and settled at once.
+    quick_rounds: int = 0  # 0 for the classic game
+    quick_no: int = 0  # which quick round is being played
+    quick_log: list[dict[str, Any]] = field(default_factory=list)  # one settled record per round
+    realized: Fraction = Fraction(0)  # quick mode: P&L of the rounds settled so far
 
     @property
     def n(self) -> int:
@@ -75,9 +80,18 @@ class MarketMaking(GameModule):
         kind = str(config.get("contract", "dice"))
         if kind not in contract.KINDS:
             raise ValueError(f"unknown contract {kind!r}; choose dice or cards")
-        n = int(config.get("n", DEFAULT_N))
-        share = float(config.get("informed", 0.3))
-        state_bots = int(config.get("bots", 4))
+        mode = str(config.get("mode", "classic"))
+        if mode not in ("classic", "quick"):
+            raise ValueError(f"unknown mode {mode!r}; choose classic or quick")
+        quick = mode == "quick"
+        # Quick: one item and one counterparty a round. A fifth informed by default: on one
+        # die the best market then earns about +0.2 a round; from 40% informed nothing can.
+        n = 1 if quick else int(config.get("n", DEFAULT_N))
+        share = float(config.get("informed", 0.2 if quick else 0.3))
+        state_bots = 1 if quick else int(config.get("bots", 4))
+        rounds = int(config.get("rounds", 10)) if quick else 0
+        if quick and not 1 <= rounds <= 50:
+            raise ValueError("quick mode needs 1 to 50 rounds")
         limit = int(config.get("limit", 5))
         max_w = float(config.get("max_width", 2.0))
         if not 1 <= n <= 10 or not 0 <= share <= 1 or state_bots < 1 or limit < 1 or max_w <= 0:
@@ -99,7 +113,13 @@ class MarketMaking(GameModule):
             limit=limit,
             max_width_sd=max_w,
             threshold=threshold,
+            quick_rounds=rounds,
         )
+
+    def _deal(self, kind: str, n: int) -> list[int]:
+        if kind == "dice":
+            return [self.rng.randint(1, 6) for _ in range(n)]
+        return self.rng.sample([v for v in contract.CARD_VALUES for _ in range(4)], n)
 
     # --- helpers -------------------------------------------------------------
 
@@ -165,18 +185,72 @@ class MarketMaking(GameModule):
         s.quote = None
         s.answered = set()
         s.path.append((s.position, self.mark(s)))
+        if s.quick_rounds and s.shown >= s.n:
+            self._settle_quick(s, bid, ask, new)
         return s
+
+    def _settle_quick(
+        self, s: MarketState, bid: Fraction, ask: Fraction, new: list[bots.Trade]
+    ) -> None:
+        """Quick mode: settle this round's contract, record it, and deal the next one."""
+        settle = self.settle(s)
+        pnl = s.cash + s.position * settle
+        b = bots.breakdown(new, settle)
+        fresh = replace(s, shown=0)
+        s.quick_log.append(
+            {
+                "round": s.quick_no,
+                "roll": contract.item_label(s.kind, s.items[0]),
+                "settle": float(settle),
+                "bid": float(bid),
+                "ask": float(ask),
+                "trades": [
+                    {"side": t.side, "price": float(t.price), "informed": t.informed} for t in new
+                ],
+                "pnl": float(pnl),
+                "spread": float(b.spread),
+                "adverse": float(b.adverse),
+                "luck": float(b.luck),
+                # what this quote earns on average against one counterparty, before the roll
+                "expected": self.quote_economics(fresh, bid, ask)["mixed"],
+            }
+        )
+        s.realized += pnl
+        if s.quick_no + 1 < s.quick_rounds:
+            s.quick_no += 1
+            s.items = self._deal(s.kind, s.n)
+            s.shown, s.position, s.cash, s.path = 0, 0, Fraction(0), []
 
     def is_terminal(self, s: MarketState) -> bool:
         return s.shown >= s.n
 
     def result(self, s: MarketState) -> float:
-        """Final P&L."""
+        """Final P&L (quick mode: the total over every round)."""
+        if s.quick_rounds:
+            return float(s.realized)
         return float(s.cash + s.position * self.settle(s))
 
     # --- questions -------------------------------------------------------------
 
     def questions(self, s: MarketState) -> list[Question]:
+        if s.quick_rounds:
+            w = self.max_width(s)
+            return [
+                Question(
+                    id=f"q{s.quick_no}-quote",
+                    kind=Kind.INTERVAL,
+                    prompt=f"Round {s.quick_no + 1} of {s.quick_rounds}: your market on "
+                    f"{self._what(s)}, bid and ask (at most {w:g} wide)?",
+                    category="quote",
+                    level=0.5,
+                    params={"max_width": w},
+                    tip="Centre on fair value. The counterparty may have seen the roll: width "
+                    "is what protects you from them.",
+                )
+            ]
+        return self._classic_questions(s)
+
+    def _classic_questions(self, s: MarketState) -> list[Question]:
         r = s.shown
         qs = []
         if r == 0:
@@ -319,7 +393,59 @@ class MarketMaking(GameModule):
 
     # --- the web page --------------------------------------------------------------
 
+    def _quick_visual(self, s: MarketState) -> dict[str, Any]:
+        """Quick mode: the round, the running P&L, and last round's result. Whether last
+        round's counterparty was informed stays hidden until the end."""
+        done = self.is_terminal(s)
+        played = [
+            {
+                k: v
+                for k, v in r.items()
+                if k not in ("trades", "spread", "adverse", "luck", "expected")
+            }
+            | {"trades": [{"side": t["side"], "price": t["price"]} for t in r["trades"]]}
+            for r in s.quick_log
+        ]
+        out: dict[str, Any] = {
+            "mode": "quick",
+            "kind": s.kind,
+            "round": s.quick_no,
+            "rounds": s.quick_rounds,
+            "done": done,
+            "realized": float(s.realized),
+            "informed_share": s.informed_share,
+            "max_width": None if done else self.max_width(s),
+            # one item from a fresh deck or a fair die: its fair value is no secret
+            "ladder_centre": float(self.fair(replace(s, shown=0))),
+            "last": played[-1] if played else None,
+            "end": None,
+        }
+        if done:
+            out["end"] = self._quick_end(s)
+        return out
+
+    def _quick_end(self, s: MarketState) -> dict[str, Any]:
+        rows = s.quick_log
+        total = {
+            k: sum(r[k] for r in rows) for k in ("pnl", "spread", "adverse", "luck", "expected")
+        }
+        fresh = replace(s, shown=0, items=s.items)
+        best = self.width_curve(fresh)["best"]
+        return {
+            "rows": rows,
+            "total": total,
+            # the best centred market, played every round, earns this on average
+            "benchmark": best["mixed"] * s.quick_rounds,
+            "best_half": best["half"],
+            "sd": self.sd(fresh),
+            "fair": float(self.fair(fresh)),
+            "informed_trades": sum(t["informed"] for r in rows for t in r["trades"]),
+            "trades": sum(len(r["trades"]) for r in rows),
+        }
+
     def visual(self, s: MarketState) -> dict[str, Any]:
+        if s.quick_rounds:
+            return self._quick_visual(s)
         """The trading screen. Fair value, sd, the distribution and the mark are each
         sent only after you have answered them this round; who was informed stays
         hidden until the game ends."""
@@ -465,6 +591,21 @@ class MarketMaking(GameModule):
         )
 
     def describe(self, s: MarketState) -> str:
+        if s.quick_rounds:
+            lines = []
+            if s.quick_no == 0 and not s.quick_log:
+                lines.append(
+                    f"Quick market: {s.quick_rounds} rounds, each on {self._what(s)}. Quote a "
+                    f"bid and ask; one trader deals with you, and {s.informed_share:.0%} of them "
+                    "have seen the roll."
+                )
+            if s.quick_log:
+                r = s.quick_log[-1]
+                lines.append(f"Last round: rolled {r['roll']}, P&L {r['pnl']:+.2f}.")
+            lines.append(
+                f"Round {s.quick_no + 1} of {s.quick_rounds} | total P&L {float(s.realized):+.2f}"
+            )
+            return "\n".join(lines)
         lines = []
         if s.shown == 0:
             what = (
@@ -486,6 +627,29 @@ class MarketMaking(GameModule):
         return "\n".join(lines)
 
     def summary(self, s: MarketState) -> str:
+        if s.quick_rounds:
+            e = self._quick_end(s)
+            lines = [
+                f"Total P&L {e['total']['pnl']:+.2f} over {s.quick_rounds} rounds = spread "
+                f"{e['total']['spread']:+.2f} + adverse selection {e['total']['adverse']:+.2f} "
+                f"+ luck {e['total']['luck']:+.2f}.",
+                f"Your quotes were worth {e['total']['expected']:+.2f} on average; the best "
+                f"centred market (half-width {e['best_half']:.2f}) is worth {e['benchmark']:+.2f}.",
+            ]
+            for r in e["rows"]:
+                who = (
+                    ", ".join(
+                        f"{'bought' if t['side'] == 1 else 'sold'} at {t['price']:g}"
+                        f" ({'informed' if t['informed'] else 'noise'})"
+                        for t in r["trades"]
+                    )
+                    or "no trade"
+                )
+                lines.append(
+                    f"  round {r['round'] + 1}: {r['bid']:g} - {r['ask']:g}, rolled {r['roll']}, "
+                    f"{who}, P&L {r['pnl']:+.2f}"
+                )
+            return "\n".join(lines)
         S = self.settle(s)
         items = " ".join(contract.item_label(s.kind, v) for v in s.items)
         lines = list(s.log) + [""]
