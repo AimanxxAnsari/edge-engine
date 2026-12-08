@@ -253,6 +253,13 @@ When the game ends the page shows three things, all computed by the engine:
 Settings: dice or cards, the informed share, traders per round, the number of items, the
 position limit and the largest width in sd.
 
+**Quick mode** (Mode: quick) plays ten one-die markets, each quoted once on the same ladder and
+settled at once against one trader. The stage shows the total P&L, a marker per round and last
+round's roll and trade; who was informed stays hidden until the end. The end screen gives the
+verdict as your P&L against the engine's benchmark (the best centred market's expected total),
+the P&L split, and a round-by-round table; it shows no rank, because the quote score (centred and
+tight) is not the same thing as making money here.
+
 ## Coin flip with an edge
 
 You see the coin, your bankroll and the last dozen flips. You bet with a heads or tails

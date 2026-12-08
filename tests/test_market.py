@@ -1,3 +1,4 @@
+import math
 from fractions import Fraction
 from itertools import combinations, product
 
@@ -232,3 +233,66 @@ def test_lab_and_cli(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     assert main(["play", "market", "--seed", "1", "--db", str(tmp_path / "h.db")]) == 0
     assert "Your market" in capsys.readouterr().out
+
+
+# --- quick mode ---------------------------------------------------------------------------
+
+
+def _quick(seed=4, **config):
+    from edge_engine.loop import Session  # noqa: PLC0415
+
+    return Session(MarketMaking(), seed=seed, config={"mode": "quick", **config})
+
+
+def test_quick_mode_plays_ten_one_die_rounds_and_adds_up():
+    s = _quick()
+    n = 0
+    while not s.done:
+        q = s.question
+        assert q.category == "quote" and q.id == f"q{n}-quote"
+        s.answer((2.5, 4.5), 1.0)
+        n += 1
+    assert n == 10
+    e = s.module.visual(s.state)["end"]
+    assert len(e["rows"]) == 10
+    total = sum(r["pnl"] for r in e["rows"])
+    assert s.module.result(s.state) == pytest.approx(total)
+    for r in e["rows"]:
+        assert r["spread"] + r["adverse"] + r["luck"] == pytest.approx(r["pnl"])
+        assert len(r["trades"]) <= 1  # one counterparty a round
+        # each round settles on its own roll
+        assert r["pnl"] == pytest.approx(
+            sum(t["side"] * (r["settle"] - t["price"]) for t in r["trades"])
+        )
+
+
+def test_quick_mode_hides_who_was_informed_until_the_end():
+    s = _quick(informed=1.0)
+    while not s.done:
+        last = s.module.visual(s.state)["last"]
+        if last:
+            assert all(set(t) == {"side", "price"} for t in last["trades"])
+            assert "adverse" not in last and "expected" not in last
+        s.answer((3.0, 4.0), 1.0)
+    e = s.module.visual(s.state)["end"]
+    assert e["informed_trades"] == e["trades"]  # every counterparty was informed
+
+
+def test_quick_mode_benchmark_is_the_best_centred_market():
+    # One die, no informed traders: the best half-width is sd/2 and earns sd/4 a round.
+    s = _quick(informed=0.0, rounds=10)
+    while not s.done:
+        s.answer((3.0, 4.0), 1.0)
+    e = s.module.visual(s.state)["end"]
+    sd = math.sqrt(35 / 12)
+    assert e["benchmark"] == pytest.approx(10 * sd / 4, rel=2e-3)
+    assert e["best_half"] == pytest.approx(sd / 2, abs=0.05)
+
+
+def test_quick_mode_rejects_bad_settings():
+    from edge_engine.rng import Rng
+
+    with pytest.raises(ValueError, match="mode"):
+        MarketMaking().init(Rng(1), {"mode": "fast"})
+    with pytest.raises(ValueError, match="rounds"):
+        MarketMaking().init(Rng(1), {"mode": "quick", "rounds": 0})

@@ -146,3 +146,27 @@ The three parts **add up exactly**, because the middle terms cancel. Summed over
 | Your market | fair value $`F`$ | $`b \le F \le a`$; tighter scores better |
 
 The market's error is the interval score with $`\alpha = 0.5`$, $`(a - b) + 4\,\bigl(\text{distance of } F \text{ outside } [b, a]\bigr)`$, so tight markets centred on fair value score best. It is scored on being centred and tight, not on the P&L of one game, which is mostly luck. The breakdown and the lab show the long-run economics.
+
+
+---
+
+## 7. Quick mode
+
+```
+edge-engine play market -o mode=quick                  # 10 rounds, one die, 20% informed
+edge-engine play market -o mode=quick -o informed=0.4  # where the edge disappears
+```
+
+A short version of the interview exercise: each round is its own contract on **one die**. You quote once, one trader arrives, the die is rolled and the round settles at once. Ten rounds, and the score is the total P&L.
+
+The trader is informed (has seen the roll) with probability $`\alpha`$, and otherwise is a noise trader as in section 3. On one die $`\sigma = \sqrt{35/12} \approx 1.71`$, and the best centred market and its expected profit per round depend on $`\alpha`$:
+
+| Informed | Best half-width | Expected P&L per round | Over 10 rounds |
+|---|---|---|---|
+| 0% | 0.87 ($`\sigma/2`$) | +0.43 ($`\sigma/4`$) | +4.27 |
+| 20% (default) | 0.97 | +0.20 | +1.98 |
+| 30% | 1.08 | +0.09 | +0.94 |
+| 40% | 1.23 | +0.00 | +0.01 |
+| 50% | 1.43 | -0.07 | -0.74 |
+
+Above about 40% informed nobody can make money on average: the noise traders no longer pay for the informed ones. The end screen shows what your own quotes were worth on average against this benchmark, so a bad run of rolls is not mistaken for bad quoting, and splits the realised P&L into spread, adverse selection and luck, round by round. With one die an informed trader's value is the roll itself, so all of their effect is adverse selection; luck comes only from noise trades.

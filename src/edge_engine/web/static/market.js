@@ -205,8 +205,78 @@ function End({ v }) {
     <${Path} path=${e.path} limit=${v.limit} />`;
 }
 
+// --- quick mode: ten one-die markets, quoted once and settled at once --------------------
+
+const pnl = (x) => `${x > 0 ? "+" : ""}${x.toFixed(2)}`;
+
+function QuickVisual({ v, view, onMove }) {
+  const q = view.question;
+  const last = v.last;
+  const traded = last && last.trades[0];
+  return html`
+    <div class="panel stage-panel quick">
+      <div class="row spread">
+        <h2>Round ${v.round + 1} of ${v.rounds}</h2>
+        <span class="muted">one trader a round · about ${Math.round(100 * v.informed_share)}% have seen the roll</span>
+      </div>
+      <div class="quick-score">
+        <div><span class="muted">Total P&L</span><strong class=${v.realized >= 0 ? "up" : "down"}>${pnl(v.realized)}</strong></div>
+        <div class="quick-dots" aria-label=${`${v.round} of ${v.rounds} rounds played`}>
+          ${Array.from({ length: v.rounds }, (_, i) => html`<span key=${i} class=${i < v.round ? "done" : i === v.round ? "now" : ""}></span>`)}
+        </div>
+      </div>
+      ${last ? html`<${motion.div} key=${last.round} class="quick-last" initial=${{ opacity: 0, y: 10 }} animate=${{ opacity: 1, y: 0 }}>
+        <${Item} kind=${v.kind} label=${last.roll} />
+        <div>
+          <p>Round ${last.round + 1}: you quoted ${num(last.bid)} to ${num(last.ask)}, the roll was <strong>${last.roll}</strong>.</p>
+          <p>${traded ? `The trader ${traded.side === 1 ? "sold to you at " : "bought from you at "}${num(traded.price)}.` : "The trader did not deal."}
+            <strong class=${last.pnl >= 0 ? "good" : "bad"}> ${pnl(last.pnl)}</strong></p>
+        </div>
+      </${motion.div}>` : html`<p>A fair die is rolled after you quote. One trader then buys at your ask or sells
+        at your bid if it suits them; some of them have already seen the roll. Quote ${v.rounds} markets and finish ahead.</p>`}
+    </div>
+    ${q && q.category === "quote" && html`<${Ladder} key=${q.id} v=${v} onMove=${onMove} />`}`;
+}
+
+function QuickEnd({ v }) {
+  const e = v.end;
+  const t = e.total;
+  const split = { all: { spread: t.spread, adverse: t.adverse, luck: t.luck, total: t.pnl } };
+  return html`
+    <div class="panel">
+      <h2>Finished ${pnl(t.pnl)} over ${v.rounds} rounds</h2>
+      <p>Your quotes were worth <strong>${pnl(t.expected)}</strong> on average over the ${v.rounds} rounds; the best centred
+        market (fair ${num(e.fair)} ± ${e.best_half.toFixed(2)}) is worth <strong>${pnl(e.benchmark)}</strong>. ${`The rest was luck. ${e.trades} trades, ${e.informed_trades} of them with traders who had seen the roll.`}</p>
+    </div>
+    <${SplitBars} t=${t} />
+    <div class="panel">
+      <h2>Round by round</h2>
+      <div class="kc-scroll"><table class="mm-table">
+        <thead><tr><th>Round</th><th>Your market</th><th>Roll</th><th>Trade</th><th>Worth on average</th><th>P&L</th></tr></thead>
+        <tbody>${e.rows.map((r) => html`<tr key=${r.round}>
+          <td>${r.round + 1}</td><td>${num(r.bid)} to ${num(r.ask)}</td><td>${r.roll}</td>
+          <td>${r.trades.length ? r.trades.map((x) => `${x.side === 1 ? "bought" : "sold"} at ${num(x.price)} (${x.informed ? "informed" : "noise"})`).join(", ") : "none"}</td>
+          <td>${pnl(r.expected)}</td><td class=${r.pnl >= 0 ? "good" : "bad"}>${pnl(r.pnl)}</td></tr>`)}</tbody>
+      </table></div>
+    </div>`;
+}
+
+// Spread + adverse selection + luck = total, as bars.
+function SplitBars({ t }) {
+  const rows = [["Spread", t.spread], ["Adverse selection", t.adverse], ["Luck", t.luck], ["Total", t.pnl]];
+  const m = Math.max(1e-9, ...rows.map((r) => Math.abs(r[1])));
+  return html`<div class="panel">
+    <h2>Where your P&L came from</h2>
+    ${rows.map(([name, x]) => html`<div key=${name} class=${"mm-split" + (name === "Total" ? " total" : "")}>
+      <span>${name}</span>
+      <div class="mm-track"><div class=${"mm-half " + (x < 0 ? "neg" : "pos")} style=${{ width: `${(50 * Math.abs(x)) / m}%` }}></div></div>
+      <span class="pk-num">${pnl(x)}</span></div>`)}
+  </div>`;
+}
+
 function MarketVisual({ view, onMove }) {
   const v = view.visual;
+  if (v.mode === "quick") return v.done ? html`<${QuickEnd} v=${v} />` : html`<${QuickVisual} v=${v} view=${view} onMove=${onMove} />`;
   if (v.done) return html`<${End} v=${v} />`;
   const q = view.question;
   const what = v.kind === "dice" ? "dice" : "cards";
@@ -228,9 +298,14 @@ function MarketVisual({ view, onMove }) {
 export default {
   Visual: MarketVisual,
   screen: false,
+  // Quick mode's end screen says everything the terminal summary does, and its verdict is the
+  // P&L against the best market, so the quote-score rank would only mislead there.
+  summaryText: (view) => view.visual.mode !== "quick",
+  rank: (view) => view.visual.mode !== "quick",
   options: [
+    { key: "mode", label: "Mode", choices: ["classic", "quick"], value: "classic" },
     { key: "contract", label: "Contract", choices: ["dice", "cards"], value: "dice" },
-    { key: "informed", label: "Informed share", type: "float", min: 0, max: 1, step: 0.05, value: "0.3" },
+    { key: "informed", label: "Informed share (blank: 0.3, quick 0.2)", type: "float", min: 0, max: 1, step: 0.05, value: "" },
     { key: "bots", label: "Traders a round", type: "number", min: 1, value: "4" },
     { key: "n", label: "Items", type: "number", min: 1, max: 10, value: "4" },
     { key: "limit", label: "Position limit", type: "number", min: 1, value: "5" },
