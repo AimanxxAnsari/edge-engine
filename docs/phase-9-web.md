@@ -41,6 +41,20 @@ chess move list and win% graph, the blackjack strategy chart and last hand, the 
 bars and last hand. The right rail holds the answers as they are revealed. Below about 1180 px
 the status drops under the game; on a phone everything stacks with the game first.
 
+**The arena.** Each game opens with a banner: its emblem drawn large, its name in big type
+and one line on what it trains. The game sits on a lit stage, with a spotlight from above and a
+deep shadow. The start page leads with a featured game, a different one each day (picked from
+the date, so it is the same all day), above the two shelves.
+
+**Chess review and replay.** Under the board, a graph shows your win% after each of your moves
+against the best move's. Hover a point to see the move, its label and both numbers, and the
+board shows the position right after that move, with the pieces sliding there; move away and
+the game comes back. Hovering a move in the side rail's move list does the same. Replay game
+plays every position from the start, one move every 0.7 s, and the left and right arrow keys
+step through them. The page gets every position of the game so far (`visual.history`), all
+already played, and each graph point knows which position is its own; a move you took back is
+no longer on the board, so its point shows the numbers but no position.
+
 **Game motion.**
 - Chess: pieces slide between squares (the engine's reply a beat after yours), can be dragged
   as well as clicked (an illegal drop springs back), captured pieces drop into trays beside

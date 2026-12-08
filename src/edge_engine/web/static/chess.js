@@ -235,57 +235,143 @@ function EvalBar({ review }) {
     </div>`;
 }
 
-function ReviewGraph({ review }) {
-  if (review.length < 1) return null;
-  const W = 300, H = 140, pad = 26;
+// The position being previewed (a ply number, or null for the live game), shared by the
+// graph under the board and the move list in the side rail.
+let previewPly = null;
+const previewers = new Set();
+function setPreview(ply) {
+  previewPly = ply;
+  previewers.forEach((fn) => fn(ply));
+}
+function usePreview() {
+  const [ply, setPly] = useState(previewPly);
+  useEffect(() => {
+    previewers.add(setPly);
+    return () => previewers.delete(setPly);
+  }, []);
+  return ply;
+}
+
+// Keep the tooltip inside the graph near its ends.
+const tipPlace = (pct) => (pct < 18 ? { left: "0", translate: "0 0" } : pct > 82 ? { right: "0", translate: "0 0" } : { left: `${pct}%` });
+
+const moveNumber = (ply) => `${Math.ceil(ply / 2)}${ply % 2 ? "." : "..."}`;
+
+// Win% after each of your moves, under the board. Hovering a move shows that position on the
+// board (the pieces slide there) with the move and its numbers; leaving returns to the game.
+function WinGraph({ review, history, live }) {
+  const [hover, setHover] = useState(null); // index into review
+  if (review.length < 1) {
+    return html`<p class="muted graph-empty">Your win% after each move will build up here; hover it to replay the game.</p>`;
+  }
+  const W = 720, H = 210, padL = 34, padR = 14, padT = 14, padB = 30;
   const n = review.length;
-  const x = (i) => pad + (n === 1 ? (W - 2 * pad) / 2 : (i * (W - pad - 10)) / (n - 1));
-  const y = (v) => H - pad + 8 - (v / 100) * (H - pad);
+  const x = (i) => padL + (n === 1 ? (W - padL - padR) / 2 : (i * (W - padL - padR)) / (n - 1));
+  const y = (v) => padT + (1 - v / 100) * (H - padT - padB);
   const line = (key) => review.map((m, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(m[key]).toFixed(1)}`).join(" ");
+  const area = `${line("played")} L${x(n - 1)},${y(0)} L${x(0)},${y(0)} Z`;
   const bad = (label) => label === "Blunder" || label === "Mistake";
-  return html`
-    <div class="panel">
-      <h2>Your moves as win%</h2>
-      <svg class="review" viewBox=${`0 0 ${W} ${H}`} role="img"
-        aria-label="win percentage after each of your moves, against the best move">
-        ${[0, 50, 100].map((v) => html`
-          <g key=${v}>
-            <line x1=${pad} x2=${W - 6} y1=${y(v)} y2=${y(v)} class="gridline" />
-            <text x=${pad - 6} y=${y(v) + 4} text-anchor="end" class="axis">${v}</text>
-          </g>`)}
-        <path d=${line("best")} class="best" />
-        <${motion.path} d=${line("played")} class="played" initial=${false} animate=${{ d: line("played") }} />
-        ${review.map((m, i) => html`
-          <circle key=${i} cx=${x(i)} cy=${y(m.played)} r=${m.taken ? 6 : 4}
-            class=${(bad(m.label) ? "dot bad" : "dot") + (m.taken ? " taken" : "")}>
-            <title>${`${m.san}: ${m.played.toFixed(0)}% (best ${m.best.toFixed(0)}%), ${m.label}${m.taken ? ", taken back" : ""}`}</title>
-          </circle>`)}
-      </svg>
-      <p class="muted">${"Solid: your move. Dashed: the best move. Red: mistakes and blunders. " +
-        (review.some((m) => m.taken) ? "Rings: taken back (still counted). " : "") + "Shallow engine, not Stockfish."}</p>
-    </div>`;
+  const step = n > 1 ? (W - padL - padR) / (n - 1) : W;
+  const enter = (i) => {
+    setHover(i);
+    if (review[i].ply !== null && review[i].ply < history.length) setPreview(review[i].ply);
+  };
+  const leave = () => { setHover(null); if (!live.current) setPreview(null); };
+  const h = hover === null ? null : review[hover];
+  return html`<div class="wingraph" onMouseLeave=${leave}>
+    <div class="row spread"><h3>Your moves as win%</h3>
+      <span class="muted">Hover to see each position</span></div>
+    <svg viewBox=${`0 0 ${W} ${H}`} role="img" aria-label="win percentage after each of your moves; hover to replay">
+      <defs><linearGradient id="wg-fill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="var(--accent)" stop-opacity="0.35" /><stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
+      </linearGradient></defs>
+      ${[0, 25, 50, 75, 100].map((v) => html`<g key=${v}>
+        <line x1=${padL} x2=${W - padR} y1=${y(v)} y2=${y(v)} class=${v === 50 ? "mid" : "gridline"} />
+        <text x=${padL - 6} y=${y(v) + 4} text-anchor="end" class="axis">${v}</text></g>`)}
+      <path d=${area} fill="url(#wg-fill)" />
+      <path d=${line("best")} class="best" />
+      <path d=${line("played")} class="played" />
+      ${h && html`<line x1=${x(hover)} x2=${x(hover)} y1=${padT} y2=${H - padB} class="cursor" />`}
+      ${review.map((m, i) => html`<circle key=${i} cx=${x(i)} cy=${y(m.played)} r=${hover === i ? 7 : m.taken ? 6 : 4.5}
+        class=${(bad(m.label) ? "dot bad" : "dot") + (m.taken ? " taken" : "")} />`)}
+      ${review.map((m, i) => html`<text key=${"x" + i} x=${x(i)} y=${H - 10} text-anchor="middle" class="axis">
+        ${m.ply ? moveNumber(m.ply) : "-"}</text>`).filter((_, i) => n <= 16 || i % Math.ceil(n / 16) === 0)}
+      ${review.map((m, i) => html`<rect key=${"h" + i} x=${x(i) - step / 2} y="0" width=${step} height=${H}
+        class="hit" onMouseEnter=${() => enter(i)} onFocus=${() => enter(i)} tabindex="0" />`)}
+    </svg>
+    ${h && html`<div class="wg-tip" style=${tipPlace((100 * x(hover)) / W)}>
+      <strong>${h.ply ? moveNumber(h.ply) : ""} ${h.san}</strong> ${h.label}
+      <span>you ${h.played.toFixed(0)}% · best ${h.best.toFixed(0)}%</span>
+      ${h.taken && html`<span>taken back: not on the board any more</span>`}
+    </div>`}
+    <p class="muted">${"Solid: after your move. Dashed: after the best move. Red: mistakes and blunders. " +
+      (review.some((m) => m.taken) ? "Rings: taken back (still counted). " : "") + "Shallow engine, not Stockfish."}</p>
+  </div>`;
+}
+
+// Replay the whole game from the start, one move every 0.7 s; the arrow keys step through it.
+function useReplay(history, live) {
+  const [playing, setPlaying] = useState(false);
+  const ply = usePreview();
+  useEffect(() => {
+    if (!playing) return undefined;
+    const t = setInterval(() => {
+      const next = (previewPly === null ? 0 : previewPly + 1);
+      if (next >= history.length) { setPlaying(false); live.current = false; setPreview(null); return; }
+      setPreview(next);
+    }, 700);
+    return () => clearInterval(t);
+  }, [playing, history.length]);
+  useEffect(() => {
+    function key(e) {
+      if (e.target instanceof HTMLInputElement || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+      e.preventDefault();
+      const at = previewPly === null ? history.length - 1 : previewPly;
+      const next = Math.max(0, Math.min(history.length - 1, at + (e.key === "ArrowRight" ? 1 : -1)));
+      live.current = true;
+      setPreview(next === history.length - 1 ? null : next);
+      if (next === history.length - 1) live.current = false;
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [history.length]);
+  const start = () => { live.current = true; setPreview(0); setPlaying(true); };
+  const stop = () => { setPlaying(false); live.current = false; setPreview(null); };
+  return { playing, start, stop, ply };
 }
 
 function MoveList({ sans }) {
+  const ply = usePreview();
   const rows = [];
-  for (let i = 0; i < sans.length; i += 2) rows.push([i / 2 + 1, sans[i], sans[i + 1]]);
+  for (let i = 0; i < sans.length; i += 2) rows.push([i / 2 + 1, i + 1, sans[i], sans[i + 1]]);
+  const cell = (p, san) => san && html`<button class=${"mv" + (ply === p ? " on" : "")}
+    onMouseEnter=${() => setPreview(p)} onMouseLeave=${() => setPreview(null)} onFocus=${() => setPreview(p)}
+    onBlur=${() => setPreview(null)}>${san}</button>`;
   return html`<div class="panel">
     <h2>Moves</h2>
     ${rows.length === 0 ? html`<p class="muted">No moves yet.</p>` : html`<ol class="movelist">
-      ${rows.map(([n, w, b]) => html`<li key=${n}><span class="muted">${n}.</span><span>${w}</span><span>${b || ""}</span></li>`)}
+      ${rows.map(([n, p, w, b]) => html`<li key=${n}><span class="muted">${n}.</span>${cell(p, w)}${cell(p + 1, b)}</li>`)}
     </ol>`}
+    <p class="muted">Hover a move to see the board then.</p>
   </div>`;
 }
 
 function ChessVisual({ view, onMove }) {
   const v = view.visual;
   const canMove = !view.done && view.question && view.question.kind === "decision";
-  const board = html`<${Board} visual=${v} onMove=${canMove ? onMove : null} disabled=${!canMove} />`;
+  const live = useRef(false); // true while the replay or the arrow keys hold the board
+  useEffect(() => { setPreview(null); return () => setPreview(null); }, [view.id]); // a new game starts live
+  const history = v.history || [];
+  const replay = useReplay(history, live);
+  const ply = replay.ply;
+  const viewing = v.mode === "play" && ply !== null && ply < history.length ? history[ply] : null;
+  const shown = viewing ? { ...v, ...viewing, moves: [], hint: null } : v;
+  const board = html`<${Board} visual=${shown} onMove=${canMove && !viewing ? onMove : null} disabled=${!canMove || !!viewing} />`;
   if (v.mode === "drills") {
     const kind = v.drill === "mate" ? "Mate in one" : "Board vision";
     const finished = v.drill_no >= v.drills;
     return html`
-      <div class="panel stage-panel">
+      <div class="panel stage-panel arena">
         <div class="row spread">
           <h2>${finished ? "All drills done" : `Drill ${v.drill_no + 1} of ${v.drills}: ${kind}`}</h2>
           <span class="muted">${v.side} to move${v.highlight ? ` · the piece on ${v.highlight} is outlined` : ""}</span>
@@ -294,27 +380,36 @@ function ChessVisual({ view, onMove }) {
       </div>`;
   }
   return html`
-    <div class="panel stage-panel">
+    <div class="panel stage-panel arena">
       <div class="row spread">
         <h2>${v.result ? `Game over: ${v.result}` : `You play ${v.hero}`}</h2>
-        <span class="muted">${v.side} to move</span>
+        <div class="row">
+          <span class="muted">${v.side} to move</span>
+          ${history.length > 1 && html`<button class="quiet" onClick=${replay.playing ? replay.stop : replay.start}>
+            ${replay.playing ? "Stop replay" : "Replay game"}</button>`}
+        </div>
       </div>
-      ${v.log.map((line, i) => html`<p key=${i} class="muted">${line}</p>`)}
+      ${!viewing && v.log.map((line, i) => html`<p key=${i} class="muted">${line}</p>`)}
+      <${AnimatePresence}>${viewing && html`<${motion.p} key="viewing" class="viewing"
+        initial=${{ opacity: 0, y: -6 }} animate=${{ opacity: 1, y: 0 }} exit=${{ opacity: 0 }}>
+        ${ply === 0 ? "The start position" : `After ${moveNumber(ply)} ${viewing.san}`} · ${replay.playing ? "replaying" : "arrow keys step, move away to return"}
+      </${motion.p}>`}</${AnimatePresence}>
       <div class="row board-row">
         ${board}
         <${EvalBar} review=${v.review} />
       </div>
-      ${v.hint && html`<${motion.p} key=${v.hint.played + v.sans.length} class=${"hint-line " + (v.hint.best ? "good" : "")}
+      ${!viewing && v.hint && html`<${motion.p} key=${v.hint.played + v.sans.length} class=${"hint-line " + (v.hint.best ? "good" : "")}
         initial=${{ opacity: 0, y: 6 }} animate=${{ opacity: 1, y: 0 }}>
         ${v.hint.best ? `${v.hint.played} was the engine's best move.` : `Best was ${v.hint.san} (the arrow); you played ${v.hint.played}.`}</${motion.p}>`}
+      <${WinGraph} review=${v.review} history=${history} live=${live} />
     </div>`;
 }
 
-// The review graph and the move list sit in the side rail during a game.
+// The move list sits in the side rail; hovering a move shows that position too.
 function ChessSide({ view }) {
   const v = view.visual;
   if (v.mode === "drills") return null;
-  return html`<${MoveList} sans=${v.sans} /><${ReviewGraph} review=${v.review} />`;
+  return html`<${MoveList} sans=${v.sans} />`;
 }
 
 // What the shell needs to know about this game (see GAMES in app.js).

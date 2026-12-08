@@ -1088,6 +1088,25 @@ def test_chess_takeback_restores_the_position_and_keeps_the_score():
     assert "took back 2 moves" in s.finish().summary
 
 
+def test_chess_history_replays_the_game_and_each_review_points_at_its_move():
+    s = Session(get_module("chess"), seed=3, config={"depth": 1, "score_depth": 1})
+    for _ in range(3):
+        s.answer(s.question.choices[0], 1.0)
+    s.undo()
+    s.answer(s.question.choices[-1], 1.0)
+    v = s.module.visual(s.state)
+    hist = v["history"]
+    assert len(hist) == len(v["sans"]) + 1 and hist[0]["san"] is None
+    assert hist[-1]["pieces"] == v["pieces"]  # the replay ends where the game is
+    assert [h["san"] for h in hist[1:]] == v["sans"]
+    for r in v["review"]:
+        if r["taken"]:
+            assert r["ply"] is None
+        else:
+            assert hist[r["ply"]]["san"] == r["san"]  # the position right after that move
+    json.dumps(jsonable(v), allow_nan=False)
+
+
 def test_chess_hint_names_the_best_move_only_after_the_reveal():
     s = Session(get_module("chess"), seed=1, config={"depth": 1, "score_depth": 1})
     assert s.module.visual(s.state)["hint"] is None  # nothing before your first move

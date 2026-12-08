@@ -884,3 +884,87 @@ main { max-width: 1440px; }
   background: var(--accent); color: var(--accent-ink);
   clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
 }
+
+
+/* --- chess win% graph and replay --------------------------------------------------- */
+.wingraph { position: relative; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--edge); }
+.wingraph h3 { margin: 0; }
+.wingraph svg { width: 100%; height: auto; display: block; margin-top: 6px; }
+.wingraph .gridline { stroke: var(--line); }
+.wingraph .mid { stroke: var(--muted); stroke-dasharray: 3 4; }
+.wingraph .axis { fill: var(--muted); font-size: 11px; }
+.wingraph .best { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 5; }
+.wingraph .played { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
+.wingraph .dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
+.wingraph .dot.bad { fill: var(--bad); }
+.wingraph .dot.taken { fill: var(--panel); stroke: var(--accent); stroke-width: 2.5; }
+.wingraph .cursor { stroke: var(--cyan); stroke-width: 1.5; }
+.wingraph .hit { fill: transparent; cursor: crosshair; outline: none; }
+.wg-tip {
+  position: absolute; top: 44px; translate: -50% 0; pointer-events: none; z-index: 2;
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; min-width: 150px;
+  background: var(--raised); border: 1px solid var(--cyan); font-size: 0.88rem; white-space: nowrap;
+  box-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.5);
+}
+.wg-tip span { color: var(--muted); }
+.graph-empty { margin-top: 14px; }
+.viewing { margin: 4px 0 8px; padding: 6px 12px; border-left: 3px solid var(--cyan); background: color-mix(in srgb, var(--cyan) 12%, transparent); }
+.movelist li { grid-template-columns: 2.2rem 1fr 1fr; align-items: center; }
+.mv { background: none; border: 1px solid transparent; padding: 1px 6px; text-align: left; font: inherit; color: var(--ink); }
+.mv:hover, .mv.on { border-color: var(--cyan); color: var(--cyan); }
+.movelist li:last-child .mv { color: var(--accent-text); }
+
+
+/* ===================================================================================
+   The arena: a banner per game, a lit stage, a featured game on the start page.
+   =================================================================================== */
+.arena-head {
+  position: relative; display: grid; grid-template-columns: auto 1fr auto; gap: 22px; align-items: center;
+  margin: 4px 0 18px; padding: 18px 24px; overflow: hidden;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 16%, var(--panel-glass)), var(--panel-glass) 55%, color-mix(in srgb, var(--cyan) 10%, var(--panel-glass)));
+  border: 1px solid var(--edge);
+  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
+}
+.arena-head::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(115deg, transparent 0 22px, color-mix(in srgb, var(--accent) 5%, transparent) 22px 23px);
+}
+.arena-head h1 { font-size: 2.6rem; line-height: 1; margin: 0 0 6px; letter-spacing: -0.01em; }
+.arena-head p { margin: 0; color: var(--muted); }
+.arena-emblem { color: var(--accent-text); filter: drop-shadow(0 0 16px var(--glow)); }
+.arena-tags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* The lit stage: a spotlight from above and a deep shadow under the game. */
+.arena { background:
+    radial-gradient(70% 50% at 50% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
+    var(--panel-glass);
+  box-shadow: 0 0 0 1px var(--edge), 0 40px 90px -45px rgba(0, 0, 0, 0.7), 0 0 120px -60px var(--glow);
+}
+.arena .board-wrap { margin: 0 auto; }
+.arena .board { filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.35)); }
+
+/* Featured game on the start page. */
+.featured {
+  display: grid; grid-template-columns: auto 1fr; gap: 30px; align-items: center;
+  padding: 26px 30px; margin-bottom: 26px;
+  background:
+    radial-gradient(60% 120% at 0% 50%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 70%),
+    var(--panel-glass);
+}
+.featured h2 { font-size: 2.2rem; margin: 8px 0 6px; }
+.featured p { color: var(--muted); max-width: 52ch; }
+.featured-emblem { color: var(--accent-text); filter: drop-shadow(0 0 28px var(--glow)); }
+button.big { font-size: 1.05rem; padding: 12px 22px; margin-top: 8px; }
+
+@media (max-width: 700px) {
+  .arena-head { grid-template-columns: auto 1fr; padding: 14px 16px; gap: 14px; }
+  .arena-head h1 { font-size: 1.7rem; }
+  .arena-tags { grid-column: 1 / -1; justify-content: flex-start; }
+  .arena-emblem svg { width: 44px; height: 44px; }
+  .featured { grid-template-columns: 1fr; text-align: left; padding: 20px; }
+  .featured-emblem svg { width: 72px; height: 72px; }
+}
+.centre > .stage-panel:not(.felt):not(.arena) {
+  background: radial-gradient(70% 50% at 50% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%), var(--panel-glass);
+  box-shadow: 0 0 0 1px var(--edge), 0 40px 90px -45px rgba(0, 0, 0, 0.7);
+}

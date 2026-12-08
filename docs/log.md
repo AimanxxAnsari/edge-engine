@@ -885,3 +885,20 @@ Checks:
 - **In a real browser** (headless Chrome with real mouse events, not in CI): chess by drag (e2-e4 played), an illegal drag (nothing played), clicks (Nf3), and a capture landing in the tray, at desktop and phone width; backgammon turns played by clicking checkers, with flights; full market, Kelly and mental maths games; blackjack and poker tables; light and dark; no script errors or console warnings and no sideways scrolling.
 
 Not checked: Safari and Firefox; touch dragging on a real phone (the drag test used a mouse at phone width).
+
+
+---
+
+## 2026-12-07 - Chess replay and the arena
+
+The user asked for the chess win% graph under the board, bigger, with hover that names each move and puts that position on the board, plus a playback; and a more engaging layout overall. Choices made with the user: the cinematic arena, and hover plus a replay button.
+
+**[DECISION] D-079: the page replays positions the server sends.** `ChessState` now keeps the starting position and, for each review, how many moves had been played. `visual.history` rebuilds every position of the current line (cheap: one pass over the moves), and each review carries its `ply`, or none if it was taken back. Nothing is sent that has not been played. The page keeps one shared "previewed position", so the graph and the move list both drive the board, and piece tracking makes the replay slide.
+
+**[DECISION] D-080: the arena.** A banner per game (emblem, name, what it trains), a spotlight and shadow on the stage, and a featured game on the start page chosen from the date. Not done from the brief: rails collapsing to icons on mid-size screens; below 1180 px the status still drops under the game.
+
+**[WORK] Built.** `_history`, `review_plies`, `start_fen`; the win% graph (hit areas per move, cursor, tooltip kept inside the graph at its ends), replay with arrow keys, move-list preview; `Banner`, `Featured`, arena styles. 436 tests pass with `--runslow` (1 new); ruff clean.
+
+Checks:
+- **History:** the replay ends at the live position, its moves are the game's, each review's position is the one right after its move, and a taken-back review has none.
+- **In a real browser** (headless Chrome with real mouse events): hovering the first graph point showed "After 1. e4" with the tooltip "1. e4 Excellent, you 49%, best 50%" and the board back at 32 pieces; leaving returned to the game; Replay game stepped through the positions; drag, click and takeback still work.
