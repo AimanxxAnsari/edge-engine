@@ -917,3 +917,16 @@ Requested by the user. Choices made with the user: a server probe for auto-answe
 **[WORK] Built.** The probe route; `category` in revealed answers; mental maths without the Answer button, auto-answering and a three-ring timer; the chess Hint; dice insights after the game (where you struggled, worked out from accuracy then average time; right answers fastest first; misses with the answer and working; forecasts apart, since they are scored by closeness). 438 tests pass with `--runslow` (2 new); ruff clean.
 
 Checks in a real browser (headless Chrome): 4 of 4 right mental maths answers went in without Enter; no Answer button; after waiting, all three rings were red; the chess Hint showed a quote and a doubt; a full dice game ended with the insights ("You struggled most with counting outcomes: 0 of 3 right, 0.8 s on average"), the ranked right answers, the misses and the forecasts.
+
+
+---
+
+## 2026-12-08 - Market making quick mode
+
+The user pointed to a short one-die market making exercise on another site and asked for it. Its page describes a die, ten rounds and a counterparty who knows the roll; the game itself was not visible. Choice made with the user: a quick mode inside our own game, with our own rules, rather than a copy or a separate game.
+
+**[DECISION] D-083: quick mode is the existing engine, reset each round.** `mode=quick` runs ten one-die contracts (one item, one trader, quoted once) through the same quote question, trading and exact P&L split; after each roll the round is settled into `quick_log` and a fresh die is dealt. Default 20% informed: computed first, the best market on one die earns +0.43 a round with no informed traders and nothing from about 40% informed, so 20% (+0.20 a round, best half-width 0.97) rewards getting the width right. A trader who always knows the roll would make losing certain. The other site's "8+ over 10 rounds" cannot be reached under these rules (the ceiling is about +4.3 with no informed traders), so the target shown is the engine's benchmark instead.
+
+**[DECISION] D-084: a game can turn off the rank and the text summary per view.** In quick mode the quote score (centred and tight) is not profit, and an S rank beside a loss misled in testing; the end screen leads with P&L against the benchmark. Game entries may now give `rank` and `summaryText` as functions of the view. The informed-share setting is blank by default so each mode uses its own default.
+
+**[WORK] Built.** Engine: `_settle_quick`, `_quick_visual`, `_quick_end`, quick text for the terminal. Page: `QuickVisual`, `QuickEnd`, `SplitBars`, a Mode setting. 442 tests pass with `--runslow` (4 new: ten rounds that add up and settle on their own rolls, the informed flag hidden until the end, the benchmark equal to $10\sigma/4$ with no informed traders, bad settings refused); ruff clean. In a real browser: full quick games through the ladder in light and dark, and a classic game still plays; no errors.
