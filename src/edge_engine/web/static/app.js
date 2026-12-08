@@ -203,16 +203,16 @@ function Reveals({ batches }) {
     </div>`;
 }
 
-function Summary({ result, onBack, onAgain, showText = true }) {
+function Summary({ result, onBack, onAgain, showText = true, showRank = true }) {
   const rank = rankOf(result.points, result.answers);
   useEffect(() => {
-    if (!result.completed || !result.answers) return;
+    if (!result.completed || !result.answers || !showRank) return;
     play("finish");
     celebrate(rank.letter);
   }, []);
   return html`
     <div class="panel">
-      ${result.answers > 0 && html`<div class="rank-card">
+      ${result.answers > 0 && showRank && html`<div class="rank-card">
         <${motion.div} class="rank" aria-label=${`rank ${rank.letter}`}
           initial=${{ scale: 2.2, opacity: 0, rotate: -8 }} animate=${{ scale: 1, opacity: 1, rotate: 0 }}
           transition=${{ type: "spring", stiffness: 320, damping: 18 }}>${rank.letter}</${motion.div}>
@@ -220,7 +220,8 @@ function Summary({ result, onBack, onAgain, showText = true }) {
         <p>${result.answers} answers, ${fmtPoints(result.points)} points out of ${result.answers} (${Math.round(100 * rank.share)}% of the possible points).</p>
         <p class="rank-scale">Rank from points per answer: ${RANKS.map((r) => `${r.letter} ${Math.round(100 * r.min)}%+`).slice(0, 4).join(", ")}.</p>
       </div>`}
-      ${!result.answers && html`<h2>Session stopped early</h2>`}
+      ${(!result.answers || !showRank) && html`<h2>${result.completed ? "Session finished" : "Session stopped early"}</h2>
+        ${!showRank && html`<p>${result.answers} answers, ${fmtPoints(result.points)} points out of ${result.answers}.</p>`}`}
       ${showText && result.summary && html`<p class="muted pre">${result.summary}</p>`}
       <div class="row">
         <button class="primary" onClick=${onAgain}>Play again</button>
@@ -446,7 +447,8 @@ function Play({ view, batches, revealedIds, streak, best, onAnswer, onCheck, onU
   if (view.done || own) {
     return html`${desk}<${Banner} view=${view} /><div class="play-grid single">
       ${view.done && html`<${Summary} result=${view.result} onBack=${onBack} onAgain=${onAgain}
-        showText=${game.summaryText !== false} />`}
+        showText=${typeof game.summaryText === "function" ? game.summaryText(view) : game.summaryText !== false}
+        showRank=${typeof game.rank === "function" ? game.rank(view) : true} />`}
       ${visual}
       ${!own && html`<${Reveals} batches=${batches} />`}
       <p class="muted">Seed ${view.seed}</p>
