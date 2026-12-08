@@ -1045,6 +1045,33 @@ def test_mental_page_options_arrive_as_the_terminal_ones():
     assert v["visual"]["questions"] == 80 and v["visual"]["seconds"] == 480
 
 
+def test_probe_says_only_whether_a_typed_answer_is_right_and_logs_nothing(tmp_path):
+    store = Store(tmp_path / "h.db")
+    pool = SessionPool(store)
+    v = pool.start("mental", seed=7, options={"mode": "sprint"})
+    session = pool._sessions[v["id"]]
+    q = session.question
+    truth = session.module.truth(session.state, q)
+    right = format_truth(q, truth)
+    assert pool.probe(v["id"], right) == {"match": True}
+    assert pool.probe(v["id"], "99999999") == {"match": False}
+    assert pool.probe(v["id"], "not a number") == {"match": False}
+    assert pool.probe(v["id"], "s") == {"match": False}  # a skip is not an answer
+    assert pool.get(v["id"])["answered"] == 0 and len(session.out.turns) == 0
+    assert session.question is q  # still the same question, nothing moved on
+    d = pool.start("dice", seed=1)
+    assert d["question"]["kind"] == "speed"  # a speed question, but not mental maths
+    with pytest.raises(ApiError, match="mental maths"):
+        pool.probe(d["id"], "1")
+
+
+def test_revealed_answers_carry_their_category():
+    pool = SessionPool(None)
+    v = pool.start("dice", seed=1)
+    r = pool.answer(v["id"], "10", 1.0)
+    assert r["revealed"][0]["category"] == "dice-counting"
+
+
 def test_mental_plays_the_same_through_the_pool_and_session():
     opts = {"mode": "practice", "questions": 8}
     pool = SessionPool(None)

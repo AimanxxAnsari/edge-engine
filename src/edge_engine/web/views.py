@@ -67,6 +67,7 @@ def turn_view(turn: Turn) -> dict[str, Any]:
         {
             "question_id": q.id,
             "kind": q.kind.value,
+            "category": q.category,
             "prompt": q.prompt,
             "answer": format_answer(q, turn.answer),
             "truth": format_truth(q, turn.truth),

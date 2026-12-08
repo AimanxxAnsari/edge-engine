@@ -24,8 +24,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from ..core import Kind
 from ..loop import Session
 from ..modules import REGISTRY, get_module
+from ..scoring import score_answer
 from ..storage import Store
 from ..terminal import ParseError, parse_answer
 from .views import jsonable, result_view, score_view, session_view, turn_view
@@ -153,6 +155,27 @@ class SessionPool:
             raise ApiError(HTTPStatus.CONFLICT, "checking answers needs training wheels")
         score, feedback = aid.judge(self._parse(q, text))
         return {"score": None if score is None else score_view(score), "feedback": feedback}
+
+    def probe(self, sid: str, text: str) -> dict[str, Any]:
+        """Is this typed answer right? Only yes or no, nothing logged, and only for speed
+        questions (the mental maths sprint), so the page can submit the moment you type the
+        answer. The answer itself never leaves the server."""
+        session = self._session(sid)
+        q = session.question
+        if q is None:
+            raise ApiError(HTTPStatus.CONFLICT, "the session is over")
+        if q.kind is not Kind.SPEED or not getattr(session.module, "checks_as_you_type", False):
+            raise ApiError(
+                HTTPStatus.CONFLICT, "only mental maths speed questions can be checked as you type"
+            )
+        try:
+            answer = parse_answer(q, text)
+        except ParseError:
+            return {"match": False}
+        if answer is None:  # a skip word is not an answer
+            return {"match": False}
+        truth = session.module.truth(session.state, q)
+        return {"match": score_answer(q, answer, truth, 0.0).correct is True}
 
     def undo(self, sid: str) -> dict[str, Any]:
         """Take back the last decision (chess). The taken-back answer stays logged."""
@@ -315,6 +338,8 @@ def make_handler(pool: SessionPool) -> type[BaseHTTPRequestHandler]:
                     return pool.quit(sid)
                 if action == "undo":
                     return pool.undo(sid)
+                if action == "probe":
+                    return pool.probe(sid, _field(body, "text", str, ""))
             raise ApiError(HTTPStatus.NOT_FOUND, "not found")
 
         def do_GET(self) -> None:  # noqa: N802 (base API)
