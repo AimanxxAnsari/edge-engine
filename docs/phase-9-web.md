@@ -324,6 +324,12 @@ At the end:
 - **To review:** every wrong or skipped question with the answer and the worked method; the
   first five are open and the rest fold away.
 
+In the timed modes a right answer goes in the moment you type it: the page asks the server,
+key by key, whether the text so far is right (`POST /api/sessions/<id>/probe`, which answers
+only yes or no, uses the game's own tolerance, logs nothing, and works only for games that
+opt in, which is mental maths). Enter still sends anything else. The timer is three rings, one
+inside the other: amber up to the target time, then red, with the next ring starting inside.
+
 Settings: sprint, test or practice; which categories to ask; adaptive on or off.
 
 ## Scoring is the same everywhere

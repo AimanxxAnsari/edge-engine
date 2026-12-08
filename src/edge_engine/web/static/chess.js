@@ -401,6 +401,7 @@ function ChessVisual({ view, onMove }) {
       ${!viewing && v.hint && html`<${motion.p} key=${v.hint.played + v.sans.length} class=${"hint-line " + (v.hint.best ? "good" : "")}
         initial=${{ opacity: 0, y: 6 }} animate=${{ opacity: 1, y: 0 }}>
         ${v.hint.best ? `${v.hint.played} was the engine's best move.` : `Best was ${v.hint.san} (the arrow); you played ${v.hint.played}.`}</${motion.p}>`}
+      ${canMove && !viewing && html`<${HintButton} key=${v.sans.length} />`}
       <${WinGraph} review=${v.review} history=${history} live=${live} />
     </div>`;
 }
@@ -410,6 +411,58 @@ function ChessSide({ view }) {
   const v = view.visual;
   if (v.mode === "drills") return null;
   return html`<${MoveList} sans=${v.sans} />`;
+}
+
+// The hint button gives no hint. It offers a little encouragement, then asks whether you are
+// really sure, because life has no take back button (this page does, which is the joke).
+// Original lines; pure fun, nothing is scored or logged.
+const QUOTES = [
+  "Every grandmaster was once a beginner who refused to resign.",
+  "The board is the same for both players. The nerve is not.",
+  "A quiet move today is a winning attack tomorrow.",
+  "You miss every fork you never look for.",
+  "Pawns become queens by walking forward one square at a time.",
+  "Calm hands, sharp eyes, short think, long plan.",
+  "Even the worst position has a best move. Find it.",
+  "Doubt is just calculation that has not finished yet.",
+  "Play the position in front of you, not the one you wish you had.",
+  "Courage is moving the knight when the bishop feels safer.",
+  "The clock is not your enemy. Hesitation is.",
+  "Small edges, stacked patiently, win games.",
+];
+const DOUBTS = [
+  "But are you sure? In life there are no takebacks.",
+  "Lovely. Now, would you bet your career on this move? Life does not do undo.",
+  "Is this the move, or is this the move you will explain to your therapist? No takebacks out there.",
+  "Think of every text you could not unsend. Still sure about this one?",
+  "Somewhere a version of you played the other move and is very happy. Are you that version?",
+  "Your future self is watching this decision. They cannot take it back either.",
+  "Real life has no Take back button. Are you playing like it does?",
+  "Before you commit: did you also commit to that gym membership? Exactly. Sure about this?",
+  "This move will be on your permanent record. Life keeps no draft versions.",
+  "Pause. Breathe. Would you sign a contract this quickly? There are no takebacks in contracts.",
+];
+
+function HintButton() {
+  const [shown, setShown] = useState(null);
+  const pick = (list, not) => {
+    let i;
+    do { i = Math.floor(Math.random() * list.length); } while (list.length > 1 && i === not);
+    return i;
+  };
+  const press = () => {
+    play("click");
+    setShown((s) => ({ q: pick(QUOTES, s && s.q), d: pick(DOUBTS, s && s.d), n: (s ? s.n : 0) + 1 }));
+  };
+  return html`<div>
+    <button class="quiet" onClick=${press} aria-expanded=${!!shown}>Hint</button>
+    <${AnimatePresence}>${shown && html`<${motion.div} key=${shown.n} class="hint-card" role="status"
+      initial=${{ opacity: 0, y: 10, scale: 0.97 }} animate=${{ opacity: 1, y: 0, scale: 1 }} exit=${{ opacity: 0 }}
+      transition=${{ type: "spring", stiffness: 380, damping: 26 }}>
+      <blockquote>${QUOTES[shown.q]}</blockquote>
+      <${motion.p} initial=${{ opacity: 0 }} animate=${{ opacity: 1 }} transition=${{ delay: 0.6 }}>${DOUBTS[shown.d]}</${motion.p}>
+    </${motion.div}>`}</${AnimatePresence}>
+  </div>`;
 }
 
 // What the shell needs to know about this game (see GAMES in app.js).

@@ -902,3 +902,18 @@ The user asked for the chess win% graph under the board, bigger, with hover that
 Checks:
 - **History:** the replay ends at the live position, its moves are the game's, each review's position is the one right after its move, and a taken-back review has none.
 - **In a real browser** (headless Chrome with real mouse events): hovering the first graph point showed "After 1. e4" with the tooltip "1. e4 Excellent, you 49%, best 50%" and the board back at 32 pieces; leaving returned to the game; Replay game stepped through the positions; drag, click and takeback still work.
+
+
+---
+
+## 2026-12-08 - Play tweaks: chess hint, mental auto-answer and rings, dice insights
+
+Requested by the user. Choices made with the user: a server probe for auto-answer, and original lines for the chess hint.
+
+**[DECISION] D-081: a yes-or-no probe, opt-in per game.** The page must not know an answer before it is given, so it asks: `SessionPool.probe` parses the text, scores it with the game's own tolerance and returns only whether it is right, without logging or moving the session on. Only games with `checks_as_you_type` (mental maths) and only speed questions may use it; the dice counting question is a speed question too, and the first version of the test caught that it would have been probed. Someone could script guesses through it; for a personal practice tool that is the same trade a sprint site makes. Rejected: sending a hash of the answer (exact matches only, easy to brute force) and sending the answer (visible in the browser tools).
+
+**[DECISION] D-082: the chess hint is not a hint.** A button gives an original motivational line, then asks, wittily, whether you are sure, since life has no takebacks. Nothing is scored, logged or revealed.
+
+**[WORK] Built.** The probe route; `category` in revealed answers; mental maths without the Answer button, auto-answering and a three-ring timer; the chess Hint; dice insights after the game (where you struggled, worked out from accuracy then average time; right answers fastest first; misses with the answer and working; forecasts apart, since they are scored by closeness). 438 tests pass with `--runslow` (2 new); ruff clean.
+
+Checks in a real browser (headless Chrome): 4 of 4 right mental maths answers went in without Enter; no Answer button; after waiting, all three rings were red; the chess Hint showed a quote and a doubt; a full dice game ended with the insights ("You struggled most with counting outcomes: 0 of 3 right, 0.8 s on average"), the ranked right answers, the misses and the forecasts.

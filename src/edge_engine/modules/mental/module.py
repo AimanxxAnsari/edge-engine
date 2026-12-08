@@ -66,6 +66,8 @@ def _parse_categories(value: Any) -> tuple[str, ...]:
 class MentalMaths(GameModule):
     name = "mental"
     title = "Mental Maths Speed"
+    # The web page may ask whether typed text is right, to submit it the moment it is.
+    checks_as_you_type = True
 
     def __init__(self) -> None:
         self.history: dict[str, adaptive.CatStats] = {}
