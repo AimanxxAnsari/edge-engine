@@ -1,0 +1,365 @@
+/* Card tables (blackjack, poker): cards, chips, felt, action buttons, phone layout.
+   Loaded after style.css and overrides it where the two meet. Uses the shared tokens. */
+
+:root {
+  --card-w: 70px;       /* a card on the felt */
+  --card-w-sm: 42px;    /* a card in the side panels */
+  --chip-ink: #f6f8fa;
+  --chip-bet: #b8322a;
+  --chip-in: #2f6fb0;
+  --chip-pot: #c98a1c;
+  --act-strong-hit: var(--bad);
+  --act-strong-stand: var(--good);
+  --act-strong-double: var(--s1);
+  --act-strong-split: var(--accent);
+  --act-strong-surrender: #8a6fc2;
+}
+
+/* --- cards ------------------------------------------------------------------------ */
+
+/* A card is a plate with a front and a back; the plate turns to show one or the other. */
+.card-wrap {
+  position: relative;
+  flex: none;
+  width: var(--card-w);
+  aspect-ratio: 64 / 90;
+  perspective: 700px;
+}
+.card-wrap.small { width: var(--card-w-sm); }
+/* The shadow sits under the plate, so the faces can keep backface-visibility working. */
+.card-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 3% 4% 0;
+  border-radius: 8%/6%;
+  box-shadow: 0 4px 10px -2px rgba(0, 0, 0, 0.45);
+}
+.card-wrap.small::before { box-shadow: 0 2px 5px -1px rgba(0, 0, 0, 0.3); }
+.card-plate { position: absolute; inset: 0; transform-style: preserve-3d; }
+.card-plate > .card {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.card-plate > .card-back-face { transform: rotateY(180deg); }
+.card-plate.down { transform: rotateY(180deg); }  /* the still version, motion off */
+.card-front.blank { background: var(--card); border-radius: 11%/8%; }
+
+.card-face { fill: var(--card); stroke: rgba(0, 0, 0, 0.22); stroke-width: 1.2; }
+.card-inset { fill: none; stroke: rgba(23, 32, 43, 0.07); stroke-width: 1; }
+.card-rank { fill: var(--card-ink); font: 700 15px/1 var(--font-head); }
+.card-suit { fill: var(--card-ink); font: 13px/1 system-ui, "Segoe UI Symbol", sans-serif; }
+.card-rank.big { font-size: 22px; }
+.card-suit.big { font-size: 18px; }
+.card-rank.huge { font-size: 34px; letter-spacing: -0.04em; }
+.card .card-centre { fill: var(--card-ink); font: 30px/1 system-ui, "Segoe UI Symbol", sans-serif; }
+.card .card-centre.rank-only { font: 600 34px/1 var(--font-head); }
+.card.red .card-rank, .card.red .card-suit, .card.red .card-centre { fill: #c22f25; }
+.card-back { fill: var(--card-back); stroke: rgba(0, 0, 0, 0.3); stroke-width: 1.2; }
+.card-back-inner { fill: none; stroke: rgba(255, 255, 255, 0.35); stroke-width: 1.5; }
+.card-back-mark { fill: rgba(242, 169, 59, 0.22); stroke: rgba(242, 169, 59, 0.85); stroke-width: 1.5; }
+.card-back-mark.inner { fill: none; stroke: rgba(255, 255, 255, 0.5); stroke-width: 1.2; }
+
+.bj-cards { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; perspective: none; }
+/* Four or more cards fan out, overlapping so the corner rank of each stays in view. */
+.bj-cards.fan { gap: 0; flex-wrap: nowrap; }
+.bj-cards.fan .card-wrap + .card-wrap { margin-left: calc(var(--card-w) * -0.42); }
+.bj-cards.fan .card-wrap.small + .card-wrap.small { margin-left: calc(var(--card-w-sm) * -0.35); }
+.bj-cards.crowd .card-wrap + .card-wrap { margin-left: calc(var(--card-w) * -0.62); }
+/* A hand's cards stay on one line; the chip stack moves under them if space runs out. */
+.bj-hand .bj-cards { flex-wrap: nowrap; }
+
+/* --- the felt ------------------------------------------------------------------------- */
+
+.panel.tbl-felt {
+  background:
+    radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--felt) 72%, white) 0%, transparent 60%),
+    radial-gradient(140% 120% at 50% 110%, color-mix(in srgb, var(--felt) 70%, black) 0%, transparent 55%),
+    var(--felt);
+  box-shadow: 0 0 0 1px var(--edge), inset 0 0 70px rgba(0, 0, 0, 0.28), 0 30px 80px -40px var(--glow);
+}
+/* style.css dims every span on the felt; these labels should read at full strength. */
+.tbl-felt span.bj-total, .tbl-felt span.tbl-net, .tbl-felt span.pk-name, .tbl-felt .chip-label { opacity: 1; }
+
+.tbl-head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.tbl-head h2 { margin: 0; flex: 1 1 auto; }
+.tbl-net {
+  font: 500 0.88rem/1 var(--font-figure);
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
+.tbl-felt .tbl-net.up { color: #ffd38a; }
+.tbl-felt .tbl-net.down { color: #ffb0a8; }
+.tbl-bot { font-size: 0.85rem; }
+.tbl-note { padding: 6px 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.2); }
+
+.tbl-log { display: grid; gap: 4px; margin: 10px 0 4px; }
+.tbl-head + .tbl-log { margin-top: 0; margin-bottom: 10px; }
+.tbl-log p {
+  margin: 0;
+  padding: 5px 10px;
+  border-left: 3px solid rgba(242, 169, 59, 0.75);
+  border-radius: 0 6px 6px 0;
+  background: rgba(0, 0, 0, 0.2);
+}
+.tbl-log p:last-child { animation: tbl-in 260ms ease-out both; }
+@keyframes tbl-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+
+/* the shoe */
+.shoe { position: static; display: flex; align-items: center; gap: 6px; width: auto; height: auto; }
+.shoe-box { position: relative; width: 40px; height: 34px; }
+.shoe .shoe-card { top: 0; box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.3); }
+.shoe .shoe-left { position: static; font: 500 0.78rem/1 var(--font-figure); }
+
+/* --- blackjack ----------------------------------------------------------------------- */
+
+.bj-hand {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 2px solid transparent;
+  transition: border-color 200ms, background 200ms;
+}
+.bj-hand.active {
+  border-color: #f2d36b;
+  background: rgba(242, 211, 107, 0.08);
+  animation: bj-glow 1.8s ease-in-out infinite;
+}
+@keyframes bj-glow { 50% { box-shadow: 0 0 0 4px rgba(242, 211, 107, 0.16); } }
+.bj-hand.small { padding: 4px 0; margin: 4px 0; }
+.bj-hand-row { display: flex; gap: 8px 16px; align-items: flex-end; flex-wrap: wrap; }
+.bj-label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }
+.bj-total {
+  font: 500 0.85rem/1 var(--font-figure);
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--felt-ink);
+}
+.bj-total.bust { background: var(--bad); color: #fff; }
+.bj-meta { font-size: 0.85rem; }
+.felt .bj-meta { opacity: 0.8; }
+/* In the side rail the hand sits on a plain panel, not the felt. */
+.bj-prev .bj-total { background: var(--raised); color: var(--ink); border: 1px solid var(--line); }
+.bj-prev .bj-total.bust { background: var(--bad); color: #fff; border-color: var(--bad); }
+.bj-prev .bj-meta { color: var(--muted); }
+
+.bj-dealer { padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px dashed rgba(255, 255, 255, 0.18); }
+/* Split hands sit side by side, each with its own frame. */
+.bj-hands.multi { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; --card-w: 58px; }
+/* Split hands overlap their cards a little, so three fit in a narrow frame. */
+.bj-hands.multi .bj-cards:not(.fan) .card-wrap + .card-wrap { margin-left: calc(var(--card-w) * -0.22); }
+.bj-hands.multi .bj-hand { margin: 0; background: rgba(0, 0, 0, 0.12); }
+.bj-hands.multi .chip-stack { display: none; }  /* the bet is in each hand's label */
+.bj-hands.multi .bj-hand.active { background: rgba(242, 211, 107, 0.1); }
+
+.bj-rules { font-size: 0.8rem; opacity: 0.75; margin: 8px 0 0; }
+.bj-drill .bj-cards { gap: 6px; }
+
+/* the strategy chart */
+.bj-chart-panel summary { padding: 2px 0; }
+.bj-chart-panel .chart-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.bj-chart { width: 100%; table-layout: fixed; }
+.bj-chart thead th:first-child { width: 2.4rem; }
+/* Sized to fit the side rail (and a phone) without scrolling; the wrap still scrolls if not. */
+.bj-chart { font-size: 0.74rem; }
+.bj-chart th, .bj-chart td { min-width: 0; padding: 2px 1px; }
+.bj-chart tbody th:first-child { position: sticky; left: 0; background: var(--wheels); }
+.bj-chart td.here { animation: chart-here 1.4s ease-in-out infinite; }
+@keyframes chart-here { 50% { outline-color: color-mix(in srgb, var(--accent) 40%, transparent); } }
+
+/* --- poker ---------------------------------------------------------------------------- */
+
+.pk-oval {
+  gap: 14px;
+  padding: 22px 18px;
+  border: 3px solid rgba(242, 169, 59, 0.35);
+  box-shadow: inset 0 0 0 6px rgba(0, 0, 0, 0.16), inset 0 12px 40px rgba(0, 0, 0, 0.25);
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.09), transparent 70%);
+}
+.pk-seat { align-items: center; }
+.pk-name { font-size: 0.85rem; }
+.pk-empty {
+  width: var(--card-w);
+  height: auto;
+  aspect-ratio: 64 / 90;
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  text-align: center;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  border-radius: 8px;
+}
+.pk-spots .pk-row { margin: 8px 0; }
+.pk-spots .pk-seat { align-items: flex-start; }
+.pk-outs .bj-cards { margin-top: 6px; }
+
+/* --- chips ------------------------------------------------------------------------------ */
+
+.chip-body { fill: var(--chip-bet); }
+.tone-in .chip-body { fill: var(--chip-in); }
+.tone-pot .chip-body { fill: var(--chip-pot); }
+.chip-edge { stroke: var(--chip-ink); }
+.chip-ring { fill: none; stroke: rgba(0, 0, 0, 0.25); stroke-width: 1; }
+.chip-face { fill: var(--chip-ink); }
+.chip-label { display: inline-block; font: 500 0.8rem/1.2 var(--font-figure); white-space: nowrap; }
+
+/* --- the result banner ----------------------------------------------------------------- */
+
+.net-banner {
+  top: 34%;
+  padding: 12px 30px;
+  border-radius: 14px;
+  clip-path: none;
+  font: 600 2.1rem/1 var(--font-head);
+  letter-spacing: 0.01em;
+  overflow: visible;
+}
+.net-banner .net-text { position: relative; }
+.net-banner .net-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid var(--accent);
+  animation: net-ring 900ms ease-out both;
+}
+.net-banner.down .net-ring { border-color: var(--bad); }
+.net-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.55) 50%, transparent 65%) no-repeat;
+  background-size: 250% 100%;
+  animation: net-shine 900ms ease-out 120ms both;
+  pointer-events: none;
+}
+@keyframes net-ring { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.5, 1.9); } }
+@keyframes net-shine { from { background-position: 130% 0; } to { background-position: -30% 0; } }
+
+/* --- action buttons ------------------------------------------------------------------- */
+
+/* Only on these tables: other games keep the shell's buttons. */
+body:has(.tbl-felt) .action-bar .row:has(> button[data-choice]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 8px;
+}
+body:has(.tbl-felt) .action-bar button[data-choice] {
+  --act: var(--muted);
+  --act-bg: var(--raised);
+  min-height: 48px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font: 600 1.05rem/1.1 var(--font-head);
+  letter-spacing: 0.02em;
+  text-transform: capitalize;
+  color: var(--ink);
+  background: var(--act-bg);
+  border: 1px solid color-mix(in srgb, var(--act) 40%, var(--line));
+  border-bottom: 3px solid var(--act);
+  border-radius: 10px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.06);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  transition: transform 90ms ease, box-shadow 140ms ease, filter 140ms ease;
+}
+body:has(.tbl-felt) .action-bar button[data-choice="hit"] { --act: var(--act-strong-hit); --act-bg: var(--act-hit); }
+body:has(.tbl-felt) .action-bar button[data-choice="stand"],
+body:has(.tbl-felt) .action-bar button[data-choice="check"],
+body:has(.tbl-felt) .action-bar button[data-choice="call"] { --act: var(--act-strong-stand); --act-bg: var(--act-stand); }
+body:has(.tbl-felt) .action-bar button[data-choice="double"],
+body:has(.tbl-felt) .action-bar button[data-choice="bet"],
+body:has(.tbl-felt) .action-bar button[data-choice="raise"] { --act: var(--act-strong-double); --act-bg: var(--act-double); }
+body:has(.tbl-felt) .action-bar button[data-choice="split"] { --act: var(--act-strong-split); --act-bg: var(--act-split); }
+body:has(.tbl-felt) .action-bar button[data-choice="surrender"],
+body:has(.tbl-felt) .action-bar button[data-choice="fold"] { --act: var(--act-strong-surrender); --act-bg: var(--act-surrender); }
+body:has(.tbl-felt) .action-bar button[data-choice]:active:not(:disabled) {
+  transform: translateY(2px) scale(0.98);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.18);
+  filter: brightness(0.94);
+}
+body:has(.tbl-felt) .action-bar button[data-choice]:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+body:has(.tbl-felt) .action-bar button[data-choice] kbd { font-size: 0.72rem; text-transform: none; opacity: 0.8; }
+@media (hover: hover) {
+  body:has(.tbl-felt) .action-bar button[data-choice]:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: var(--act);
+    box-shadow: 0 6px 16px -8px var(--act);
+  }
+}
+/* No keyboard on a touch screen, so no key hints. */
+@media (hover: none) {
+  body:has(.tbl-felt) .action-bar kbd { display: none; }
+}
+
+/* --- phones ---------------------------------------------------------------------------- */
+
+@media (max-width: 600px) {
+  :root { --card-w: 58px; --card-w-sm: 38px; }
+  .panel.tbl-felt { padding: 14px 12px; }
+  .tbl-head h2 { font-size: 1.05rem; }
+  .tbl-head .tbl-bot { flex-basis: 100%; order: 3; }
+  /* The dealer's label goes beside the cards, to keep the felt short above the sheet. */
+  .bj-dealer .bj-hand { display: flex; align-items: center; gap: 12px; margin: 0; }
+  .bj-dealer .bj-label { flex-direction: column; align-items: flex-start; margin: 0; }
+  .tbl-head .shoe { margin-left: auto; }
+  .bj-hand { padding: 6px 8px; }
+  .bj-hand-row { gap: 10px; }
+  .chip-stack { min-width: 44px; }
+  .chip-stack .chips { transform: scale(0.82); transform-origin: bottom center; height: 62px; }
+  /* Split hands: two to a row, smaller cards. */
+  .bj-hands.multi { grid-template-columns: 1fr 1fr; gap: 6px; --card-w: 44px; }
+  .bj-hands.multi .bj-hand { padding: 6px; }
+  .bj-hands.multi .bj-label { font-size: 0.85rem; }
+  .bj-cards.fan .card-wrap + .card-wrap { margin-left: calc(var(--card-w) * -0.48); }
+  .bj-cards.crowd .card-wrap + .card-wrap { margin-left: calc(var(--card-w) * -0.64); }
+  /* Bot and middle share the top row, you take the bottom: two rows instead of three. */
+  .pk-oval { grid-template-columns: 1fr 1fr; border-radius: 36px; padding: 12px 10px; gap: 10px 6px; }
+  .pk-seat-row.you { grid-column: 1 / -1; }
+  /* The bot's card is face down all hand, so it can be smaller and save height. */
+  .pk-seat-row.bot { --card-w: 44px; }
+  .pk-seat { gap: 2px; }
+  /* Spots: villain and you share a row above the board, so the outs and equity stay in view. */
+  .pk-spots { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
+  .pk-spots > * { grid-column: 1 / -1; }
+  .pk-spots > .pk-row.pk-villain { grid-column: 1; grid-row: 2; }
+  .pk-spots > .pk-row.pk-you { grid-column: 2; grid-row: 2; }
+  .pk-spots .pk-row { margin: 4px 0; }
+  .pk-spots .bj-cards { gap: 6px; }
+  .pk-seat-row, .pk-middle { gap: 14px; }
+  .net-banner { font-size: 1.6rem; padding: 10px 22px; }
+  .bj-chart thead th:first-child { width: 2rem; }
+  body:has(.tbl-felt) .action-bar .row:has(> button[data-choice]) { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
+  body:has(.tbl-felt) .action-bar button[data-choice] { min-height: 52px; font-size: 1.08rem; }
+}
+@media (max-width: 380px) {
+  :root { --card-w: 54px; }
+  .bj-hands.multi { --card-w: 40px; }
+}
+
+/* --- motion off ------------------------------------------------------------------------- */
+
+/* style.css also stops every animation; these guards keep this file safe on its own. */
+[data-motion="off"] .tbl-felt *, [data-motion="off"] .net-banner *, [data-motion="off"] .net-banner::before,
+[data-motion="off"] .bj-chart td, [data-motion="off"] .action-bar button {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tbl-felt *, .net-banner *, .net-banner::before, .bj-chart td, .action-bar button {
+    animation: none !important;
+    transition: none !important;
+  }
+}
