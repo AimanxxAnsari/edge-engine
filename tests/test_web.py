@@ -265,6 +265,63 @@ def test_http_accepts_localhost_by_name(live):
     assert status == 200
 
 
+TAILNET = "box.tailnet-1234.ts.net"
+
+
+@pytest.fixture
+def live_tailnet():
+    # The same server with one extra Host name, as `serve --allow-host` makes it.
+    srv = make_server(SessionPool(None), port=0, extra_hosts=[TAILNET.upper()])
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    yield srv.server_port
+    srv.shutdown()
+    srv.server_close()
+
+
+def test_http_names_the_refused_host_so_it_can_be_allowed(live):
+    status, body, _ = call(live, "GET", "/api/games", headers={"Host": TAILNET})
+    assert status == 403 and TAILNET in body["error"] and "--allow-host" in body["error"]
+
+
+@pytest.mark.parametrize("host", [TAILNET, f"{TAILNET}:443", TAILNET.upper(), "localhost"])
+def test_allow_host_accepts_that_exact_name(live_tailnet, host):
+    assert call(live_tailnet, "GET", "/api/games", headers={"Host": host})[0] == 200
+
+
+@pytest.mark.parametrize(
+    "host", [f"{TAILNET}.evil.example", f"evil.{TAILNET}", "tailnet-1234.ts.net", "[::1", ""]
+)
+def test_allow_host_refuses_look_alikes(live_tailnet, host):
+    assert call(live_tailnet, "GET", "/api/games", headers={"Host": host})[0] == 403
+
+
+def test_allow_host_leaves_the_default_server_alone(live_tailnet, live):
+    assert call(live, "GET", "/api/games", headers={"Host": TAILNET})[0] == 403
+    assert web.ALLOWED_HOSTS == {"127.0.0.1", "localhost"}
+
+
+@pytest.mark.parametrize(
+    "bad", ["", "*", "*.ts.net", "box:443", "https://box", "box/x", "a b", "-box", "x" * 254]
+)
+def test_allow_host_takes_bare_hostnames_only(bad):
+    with pytest.raises(ValueError, match="bare hostname"):
+        web.allowed_hosts([bad])
+
+
+def test_allowed_hosts_lowercases_and_drops_a_trailing_dot():
+    assert web.allowed_hosts(["Box.Tailnet.TS.net."]) == {
+        "127.0.0.1",
+        "localhost",
+        "box.tailnet.ts.net",
+    }
+
+
+def test_serve_refuses_a_bad_allow_host_before_listening(capsys):
+    assert web.serve(port=0, db=None, open_browser=False, extra_hosts=["*"]) == 2
+    assert "bare hostname" in capsys.readouterr().out
+
+
 def test_http_refuses_posts_that_are_not_json(live):
     # A plain form post from another site would arrive like this.
     status, body, _ = call(
@@ -327,6 +384,9 @@ def test_cli_serve_options():
     args = build_parser().parse_args(["serve", "--port", "9000", "--no-open", "--no-log"])
     assert (args.port, args.no_open, args.no_log) == (9000, True, True)
     assert build_parser().parse_args(["serve"]).port == web.DEFAULT_PORT
+    assert build_parser().parse_args(["serve"]).allow_host == []
+    args = build_parser().parse_args(["serve", "--allow-host", "a.ts.net", "--allow-host", "b"])
+    assert args.allow_host == ["a.ts.net", "b"]
 
 
 # --- chess page (9c) --------------------------------------------------------------------------
@@ -1223,3 +1283,30 @@ def test_every_module_the_page_imports_is_served(live):
             if dep not in seen:
                 todo.append(dep)
     assert {f"{g}.js" for g in web.WEB_GAMES} | {"core.js", "cards.js"} <= seen
+
+
+def test_the_app_can_be_added_to_a_home_screen(live):
+    # The manifest and every icon it lists are served with the right types, and each PNG
+    # is the size the manifest says.
+    page = call(live, "GET", "/")[1].decode()
+    assert 'rel="manifest" href="/static/manifest.webmanifest"' in page
+    assert "viewport-fit=cover" in page
+    status, body, res = call(live, "GET", "/static/manifest.webmanifest")
+    assert status == 200 and res.getheader("Content-Type") == "application/manifest+json"
+    manifest = json.loads(body)
+    assert manifest["start_url"] == "/" and manifest["display"] == "standalone"
+    assert {"name", "short_name", "theme_color", "background_color"} <= set(manifest)
+    pngs = [i for i in manifest["icons"] if i["type"] == "image/png"]
+    assert {i["sizes"] for i in pngs} >= {"192x192", "512x512"}
+    assert any(i.get("purpose") == "maskable" for i in pngs)
+    touch = re.search(r'rel="apple-touch-icon" href="/static/([\w-]+\.png)"', page).group(1)
+    for src, sizes in [(i["src"], i["sizes"]) for i in pngs] + [(f"/static/{touch}", "180x180")]:
+        status, body, res = call(live, "GET", src)
+        assert status == 200 and res.getheader("Content-Type") == "image/png", src
+        assert body[:8] == b"\x89PNG\r\n\x1a\n" and body[12:16] == b"IHDR"
+        width, height = int.from_bytes(body[16:20], "big"), int.from_bytes(body[20:24], "big")
+        assert f"{width}x{height}" == sizes, src
+    for icon in [i for i in manifest["icons"] if i["type"] == "image/svg+xml"]:
+        status, body, res = call(live, "GET", icon["src"])
+        assert status == 200 and res.getheader("Content-Type") == "image/svg+xml"
+        assert body.lstrip().startswith(b"<svg")

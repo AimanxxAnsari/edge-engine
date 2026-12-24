@@ -6,32 +6,37 @@ import { ChipStack, NetBanner } from "./table.js";
 const pct = (x) => `${(100 * x).toFixed(1)}%`;
 const signed = (x) => `${x > 0 ? "+" : ""}${x.toFixed(3)}`;
 
+// The log (the bot's last action) sits under the heading, so on a phone it stays in view
+// above the answer sheet.
 function PokerTable({ v }) {
   const bot = { cfr: "equilibrium (CFR)", station: "calling station", maniac: "maniac" }[v.bot];
   return html`
-    <div class="panel felt stage-panel table">
+    <div class="panel felt stage-panel table tbl-felt pk-table">
       <${NetBanner} net=${v.net} unit=" chips" />
-      <div class="row spread">
+      <div class="tbl-head">
         <h2>${v.mode === "kuhn" ? "Kuhn" : "Leduc"} hand ${v.hand + 1} of ${v.hands}</h2>
-        <span>net ${v.net > 0 ? "+" : ""}${v.net} chips · bot: ${bot}</span>
+        <span class=${"tbl-net" + (v.net > 0 ? " up" : v.net < 0 ? " down" : "")}>net ${v.net > 0 ? "+" : ""}${v.net} chips</span>
+        <span class="tbl-bot">bot: ${bot}</span>
       </div>
+      ${v.log.length > 0 && html`<div class="tbl-log">${v.log.map((line, i) => html`<p key=${i}>${line}</p>`)}</div>`}
       <div class="pk-oval">
-        <div class="pk-seat-row">
-          <div class="pk-seat"><${PlayingCard} key=${"bot" + v.hand} card=${null} /><span>Bot</span></div>
-          <${ChipStack} amount=${v.paid.bot} label="in" />
+        <div class="pk-seat-row bot">
+          <div class="pk-seat"><${PlayingCard} key=${"bot" + v.hand} card=${null} /><span class="pk-name">Bot</span></div>
+          <${ChipStack} amount=${v.paid.bot} label="in" tone="in" />
         </div>
         <div class="pk-middle">
           ${v.mode === "leduc" && html`<div class="pk-seat">
-            ${v.public ? html`<${PlayingCard} card=${v.public} flip=${true} />` : html`<div class="pk-empty">public card after round 1</div>`}
-            <span>Public</span></div>`}
-          <div class="pk-pot"><${ChipStack} amount=${v.pot} label="pot" max=${10} /></div>
+            ${v.public
+              ? html`<${PlayingCard} key=${"pub" + v.hand} card=${v.public} flip=${true} />`
+              : html`<div class="pk-empty">public card after round 1</div>`}
+            <span class="pk-name">Public</span></div>`}
+          <div class="pk-pot"><${ChipStack} amount=${v.pot} label="pot" max=${10} tone="pot" /></div>
         </div>
-        <div class="pk-seat-row">
-          <div class="pk-seat"><${PlayingCard} key=${"you" + v.hand} card=${v.you} /><span>You · act ${v.seat}</span></div>
-          <${ChipStack} amount=${v.paid.you} label="in" />
+        <div class="pk-seat-row you">
+          <div class="pk-seat"><${PlayingCard} key=${"you" + v.hand} card=${v.you} delay=${0.2} /><span class="pk-name">You · act ${v.seat}</span></div>
+          <${ChipStack} amount=${v.paid.you} label="in" tone="in" />
         </div>
       </div>
-      ${v.log.map((line, i) => html`<p key=${i}>${line}</p>`)}
     </div>`;
 }
 
@@ -73,18 +78,18 @@ function PokerPrevious({ p }) {
 
 function SpotTable({ v }) {
   const outs = new Set(v.outs || []);
-  const row = (cards) => cards.map((c) => html`<${PlayingCard} key=${c} card=${c} />`);
+  const row = (cards, start = 0) => cards.map((c, i) => html`<${PlayingCard} key=${c} card=${c} delay=${(start + i) * 0.1} />`);
   return html`
-    <div class="panel felt">
-      <div class="row spread">
+    <div class="panel felt table tbl-felt pk-spots">
+      <div class="tbl-head">
         <h2>Spot ${v.spot + 1} of ${v.spots}: ${v.board.length === 3 ? "flop" : "turn"}</h2>
-        <span>pot ${v.pot} · villain all in for ${v.bet}</span>
+        <span class="tbl-bot">pot ${v.pot} · villain all in for ${v.bet}</span>
       </div>
-      <div class="pk-row">
-        <div class="pk-seat"><div class="bj-cards">${row(v.villain)}</div><span>Villain (shown)</span></div>
+      <div class="pk-row pk-villain">
+        <div class="pk-seat"><div class="bj-cards">${row(v.villain)}</div><span class="pk-name">Villain (shown)</span></div>
       </div>
-      <div class="pk-row"><div class="pk-seat"><div class="bj-cards">${row(v.board)}</div><span>Board</span></div></div>
-      <div class="pk-row"><div class="pk-seat"><div class="bj-cards">${row(v.you)}</div><span>You</span></div></div>
+      <div class="pk-row pk-board"><div class="pk-seat"><div class="bj-cards">${row(v.board, 2)}</div><span class="pk-name">Board</span></div></div>
+      <div class="pk-row pk-you"><div class="pk-seat"><div class="bj-cards">${row(v.you, 6)}</div><span class="pk-name">You</span></div></div>
       ${v.outs && html`
         <div class="pk-outs">
           <span>Your outs (${v.outs.length}):</span>

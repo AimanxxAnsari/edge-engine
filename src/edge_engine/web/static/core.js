@@ -26,3 +26,24 @@ export async function api(path, body) {
 export const shortPrompt = (p) => p.split("\n")[0].split(" Legal:")[0];
 
 export const fmtPoints = (x) => (Math.round(x * 100) / 100).toFixed(2);
+
+// True while a media query matches, updating when it changes (rotating a phone, resizing
+// a window). The page uses it for layout only, never for anything scored.
+export function useMedia(query) {
+  const get = () => Boolean(window.matchMedia && matchMedia(query).matches);
+  const [match, setMatch] = useState(get);
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const mq = matchMedia(query);
+    const on = () => setMatch(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return match;
+}
+
+// The layouts the shell switches between. One place, so CSS and JS agree: 700px matches
+// the phone rules in style.css.
+export const PHONE = "(max-width: 700px)";
+export const TOUCH = "(hover: none)";

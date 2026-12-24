@@ -63,26 +63,18 @@ function captured(pieces) {
   return lost;
 }
 
-function Piece({ entry, square, flip, delay, draggable, onDrop, onClick, boardRef }) {
+// Pieces never take pointer events: the board works out the square from where you
+// pressed, which is far easier to hit on a phone than the glyph itself.
+function Piece({ entry, square, flip, delay, lifted, instant, fading, pressed }) {
   const [x, y] = squareXY(square, flip);
   const white = entry.p === entry.p.toUpperCase();
   const animateOn = motionAllowed();
-  function dragEnd(_, info) {
-    const svg = boardRef.current;
-    if (!svg) return;
-    const r = svg.getBoundingClientRect();
-    const scale = 480 / r.width;
-    const to = squareAt((info.point.x - r.left - window.scrollX) * scale, (info.point.y - r.top - window.scrollY) * scale, flip);
-    onDrop(square, to);
-  }
   return html`<${motion.g}
       initial=${entry.appeared && animateOn ? { x, y, scale: 0.2, opacity: 0 } : false}
-      animate=${{ x, y, scale: 1, opacity: 1 }}
-      transition=${{ type: "spring", stiffness: 420, damping: 34, delay }}>
-    <${motion.text} x=${SQ / 2} y=${SQ / 2 + 2} class=${"piece " + (white ? "white" : "black") + (draggable ? " grab" : "")}
-      drag=${draggable} dragSnapToOrigin=${true} dragMomentum=${false} dragElastic=${0}
-      whileDrag=${{ scale: 1.22 }} onDragEnd=${dragEnd} onClick=${onClick}
-      style=${{ cursor: draggable ? "grab" : "pointer" }}>${GLYPHS[entry.p.toLowerCase()] + "︎"}</${motion.text}>
+      animate=${{ x, y, scale: 1, opacity: lifted ? 0.28 : fading ? 0 : 1 }}
+      transition=${instant ? { duration: 0 }
+        : { type: "spring", stiffness: 520, damping: 40, mass: 0.8, delay }}>
+    <text x=${SQ / 2} y=${SQ / 2 + 2} class=${"piece " + (white ? "white" : "black") + (pressed ? " pressed" : "")}>${GLYPHS[entry.p.toLowerCase()] + "\uFE0E"}</text>
   </${motion.g}>`;
 }
 
@@ -107,43 +99,104 @@ function Board({ visual, onMove, disabled }) {
   const { pieces, flip, last_move: last, check, highlight, moves, hint } = visual;
   const [selected, setSelected] = useState(null);
   const [promos, setPromos] = useState(null); // moves to choose between
-  const [held, setHeld] = useState(null); // {from, to}: a dropped move waiting for the server
+  const [heldState, setHeld] = useState(null); // {from, to, instant, sig}: a move waiting for the server
+  const [ghost, setGhost] = useState(null); // the piece being dragged: {from, x, y, over, touch}
+  const [press, setPress] = useState(null); // the square under a finger that has just gone down
+  const drag = useRef(null);
   const svgRef = useRef(null);
   const ids = useRef({});
   const counter = useRef(0);
+  const sig = JSON.stringify(pieces);
   const tracked = useMemo(() => {
     const next = trackPieces(ids.current, pieces, counter);
     ids.current = next;
     return next;
-  }, [JSON.stringify(pieces)]);
-  const targets = selected ? moves.filter((m) => m.from === selected) : [];
-  useEffect(() => { setSelected(null); setPromos(null); setHeld(null); }, [JSON.stringify(pieces)]);
+  }, [sig]);
+  // A held move belongs to the position it was made in; once the reply arrives it is
+  // dropped in the same render, so the moved piece never blinks.
+  const held = heldState && heldState.sig === sig ? heldState : null;
+  const from = ghost ? ghost.from : selected;
+  const targets = from ? moves.filter((m) => m.from === from) : [];
+  useEffect(() => { setSelected(null); setPromos(null); setHeld(null); setGhost(null); drag.current = null; },
+    [sig]);
+  const live = !disabled && !!onMove;
 
-  function tryMove(from, to) {
-    const here = moves.filter((m) => m.from === from && m.to === to);
-    if (here.length === 1) {
-      setSelected(null);
-      play("click");
-      onMove(here[0].san);
-      return true;
-    }
+  function tryMove(a, b, instant) {
+    const here = moves.filter((m) => m.from === a && m.to === b);
+    if (!here.length) return false;
+    setHeld({ from: a, to: b, instant, sig });
+    setSelected(null);
     if (here.length > 1) {
       setPromos(here); // a promotion: one move per piece
       return true;
     }
-    return false;
+    play("click");
+    onMove(here[0].san);
+    return true;
   }
 
   function click(name) {
-    if (disabled || !onMove) return;
-    if (selected && tryMove(selected, name)) return;
-    setSelected(moves.some((m) => m.from === name) ? name : null);
+    if (!live) return;
+    if (selected && tryMove(selected, name, false)) return;
+    setSelected(null);
     setPromos(null);
+    setHeld(null);
   }
 
-  function drop(from, to) {
-    if (disabled || !onMove || !to || to === from) return;
-    if (tryMove(from, to)) setHeld({ from, to });
+  // Board coordinates (0 to 480) of a pointer event.
+  function toBoard(e) {
+    const r = svgRef.current.getBoundingClientRect();
+    const s = 480 / r.width;
+    return { x: (e.clientX - r.left) * s, y: (e.clientY - r.top) * s };
+  }
+
+  function down(e) {
+    if (!live || e.button > 0 || drag.current) return;
+    const pt = toBoard(e);
+    const sq = squareAt(pt.x, pt.y, flip);
+    if (!sq) return;
+    if (!moves.some((m) => m.from === sq)) { click(sq); return; }
+    // One of your pieces: it might become a tap (select) or a drag.
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { from: sq, x0: e.clientX, y0: e.clientY, touch: e.pointerType !== "mouse",
+      was: selected === sq, active: false };
+    setPress(sq);
+    setSelected(sq);
+    setPromos(null);
+    setHeld(null);
+  }
+
+  function moveTo(e) {
+    const d = drag.current;
+    if (!d) return;
+    if (!d.active && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < (d.touch ? 8 : 4)) return;
+    d.active = true;
+    const pt = toBoard(e);
+    // On a phone the piece rides above the finger so you can see it and the square below.
+    const lift = d.touch ? SQ * 0.85 : 0;
+    setGhost({ from: d.from, x: pt.x, y: pt.y - lift, over: squareAt(pt.x, pt.y, flip), touch: d.touch });
+  }
+
+  function up(e) {
+    const d = drag.current;
+    drag.current = null;
+    setPress(null);
+    if (!d) return;
+    if (!d.active) {
+      if (d.was) setSelected(null); // a second tap on the same piece puts it down
+      return;
+    }
+    setGhost(null);
+    const pt = toBoard(e);
+    const to = squareAt(pt.x, pt.y, flip);
+    // A miss keeps the piece selected, so its targets stay up for a tap.
+    if (to && to !== d.from) tryMove(d.from, to, true);
+  }
+
+  function cancel() {
+    drag.current = null;
+    setGhost(null);
+    setPress(null);
   }
 
   const cells = [];
@@ -153,13 +206,12 @@ function Board({ visual, onMove, disabled }) {
       const [x, y] = squareXY(name, flip);
       const marks = [
         (r + f) % 2 ? "light" : "dark",
-        last && (name === last.from || name === last.to) ? "last" : "",
-        name === check ? "check" : "",
-        name === selected ? "selected" : "",
+        last && name === last.from ? "last last-from" : "",
+        last && name === last.to ? "last last-to" : "",
+        name === from ? "selected" : "",
         name === highlight ? "focus" : "",
       ].join(" ");
-      cells.push(html`<rect key=${"s" + name} x=${x} y=${y} width=${SQ} height=${SQ}
-        class=${"sq " + marks} onClick=${() => click(name)} />`);
+      cells.push(html`<rect key=${"s" + name} x=${x} y=${y} width=${SQ} height=${SQ} class=${"sq " + marks} />`);
     }
   }
   const coords = [];
@@ -172,40 +224,63 @@ function Board({ visual, onMove, disabled }) {
     const on = (name) => ((FILES.indexOf(name[0]) + parseInt(name[1], 10) - 1) % 2 ? "on-light" : "on-dark");
     coords.push(html`<text key=${"f" + i} class=${"coord " + on(bottom)} x=${i * SQ + SQ - 4}
       y=${8 * SQ - 4} text-anchor="end">${file}</text>`);
-    coords.push(html`<text key=${"r" + i} class=${"coord " + on(left)} x="3" y=${i * SQ + 12}>${rank}</text>`);
+    coords.push(html`<text key=${"r" + i} class=${"coord coord-rank " + on(left)} x="3" y=${i * SQ + 3}>${rank}</text>`);
   }
-  const canDrag = !disabled && !!onMove;
+  const at = (sq) => squareXY(sq, flip);
+  const lastTo = last && at(last.to);
+  const checkAt = check && at(check);
+  const overTarget = ghost && ghost.over && targets.some((m) => m.to === ghost.over);
   const lost = captured(pieces);
+  const ghostEntry = ghost && Object.entries(tracked).find(([sq]) => sq === ghost.from);
   return html`
     <div class="board-wrap">
       <${Tray} pieces=${flip ? lost.black : lost.white} white=${!flip} label="Lost" />
-      <svg ref=${svgRef} class="board" viewBox="0 0 480 480" role="img"
-        aria-label=${`chess board, ${visual.side} to move`}>
+      <svg ref=${svgRef} class=${"board" + (live ? " live" : "") + (ghost ? " dragging" : "")} viewBox="0 0 480 480"
+        role="img" aria-label=${`chess board, ${visual.side} to move`}
+        onPointerDown=${down} onPointerMove=${moveTo} onPointerUp=${up} onPointerCancel=${cancel}
+        onLostPointerCapture=${() => drag.current && cancel()}>
+        <defs>
+          <radialGradient id="cb-check">
+            <stop offset="0" class="check-core" /><stop offset="0.55" class="check-mid" /><stop offset="1" class="check-edge" />
+          </radialGradient>
+        </defs>
         ${cells}
+        ${lastTo && html`<rect key=${"lr" + last.to} class="last-ring" x=${lastTo[0] + 1.5} y=${lastTo[1] + 1.5}
+          width=${SQ - 3} height=${SQ - 3} />`}
+        ${checkAt && html`<rect key=${"ck" + check} class="check-glow" x=${checkAt[0]} y=${checkAt[1]}
+          width=${SQ} height=${SQ} fill="url(#cb-check)" />`}
         ${coords}
+        ${ghost && ghost.over && html`<rect class=${"drop-sq" + (overTarget ? " legal" : "")}
+          x=${at(ghost.over)[0] + 2} y=${at(ghost.over)[1] + 2} width=${SQ - 4} height=${SQ - 4} />`}
         ${Object.entries(tracked).map(([square, entry]) => {
           const shown = held && held.from === square ? held.to : square;
           return html`<${Piece} key=${entry.id} entry=${entry} square=${shown} flip=${flip}
-            delay=${last && square === last.to && entry.moved ? 0.28 : 0}
-            draggable=${canDrag && moves.some((m) => m.from === square)}
-            onDrop=${drop} onClick=${() => click(square)} boardRef=${svgRef} />`;
+            delay=${last && square === last.to && entry.moved ? 0.22 : 0}
+            lifted=${ghost && ghost.from === square} pressed=${press === square && !ghost}
+            instant=${held && held.from === square && held.instant}
+            fading=${held && held.to === square && held.from !== square} />`;
         })}
         ${targets.map((m) => {
-          const [x, y] = squareXY(m.to, flip);
+          const [x, y] = at(m.to);
           const capture = pieces[m.to] !== undefined;
+          const hot = ghost && ghost.over === m.to;
           return html`<circle key=${"t" + m.to + (m.promotion || "")} cx=${x + SQ / 2} cy=${y + SQ / 2}
-            r=${capture ? SQ / 2 - 3 : 9} class=${capture ? "target capture" : "target"}
-            onClick=${() => click(m.to)} />`;
+            r=${capture ? SQ / 2 - 3 : hot ? 13 : 9} class=${"target" + (capture ? " capture" : "") + (hot ? " hot" : "")} />`;
         })}
-        ${hint && !hint.best && html`<${Arrow} key=${hint.from + hint.to + hint.played} hint=${hint} flip=${flip} />`}
+        ${hint && !hint.best && !ghost && html`<${Arrow} key=${hint.from + hint.to + hint.played} hint=${hint} flip=${flip} />`}
+        ${ghost && ghost.touch && ghost.over && html`<circle class=${"drop-halo" + (overTarget ? " legal" : "")}
+          cx=${at(ghost.over)[0] + SQ / 2} cy=${at(ghost.over)[1] + SQ / 2} r=${SQ * 0.95} />`}
+        ${ghostEntry && html`<g class="ghost" transform=${`translate(${ghost.x} ${ghost.y}) scale(${ghost.touch ? 1.45 : 1.15})`}>
+          <text x="0" y="2" class=${"piece " + (ghostEntry[1].p === ghostEntry[1].p.toUpperCase() ? "white" : "black")}>${GLYPHS[ghostEntry[1].p.toLowerCase()] + "\uFE0E"}</text></g>`}
       </svg>
       <${Tray} pieces=${flip ? lost.white : lost.black} white=${flip} label="Taken" />
       ${promos && html`
         <div class="row promo">
           <span>Promote to</span>
           ${promos.map((m) => html`
-            <button key=${m.san} onClick=${() => { setPromos(null); setSelected(null); onMove(m.san); }}>
+            <button key=${m.san} onClick=${() => { setPromos(null); setSelected(null); play("click"); onMove(m.san); }}>
               ${m.promotion}</button>`)}
+          <button class="quiet" onClick=${() => { setPromos(null); setHeld(null); }}>Cancel</button>
         </div>`}
     </div>`;
 }
@@ -218,7 +293,7 @@ function Tray({ pieces, white, label }) {
     <${AnimatePresence} initial=${false}>
       ${sorted.map((p, i) => html`<${motion.span} key=${p + i} class=${"tray-piece " + (white ? "white" : "black")}
         initial=${{ scale: 2, opacity: 0, y: -12 }} animate=${{ scale: 1, opacity: 1, y: 0 }}
-        transition=${{ type: "spring", stiffness: 380, damping: 20 }}>${GLYPHS[p] + "︎"}</${motion.span}>`)}
+        transition=${{ type: "spring", stiffness: 380, damping: 20 }}>${GLYPHS[p] + "\uFE0E"}</${motion.span}>`)}
     </${AnimatePresence}>
   </div>`;
 }
@@ -236,12 +311,18 @@ function EvalBar({ review }) {
 }
 
 // The position being previewed (a ply number, or null for the live game), shared by the
-// graph under the board and the move list in the side rail.
+// graph under the board and the move list in the side rail. `pinned` is true while the
+// replay, the arrow keys or a tap hold the board, so moving the mouse away does not let go.
 let previewPly = null;
+const pinned = { current: false };
 const previewers = new Set();
 function setPreview(ply) {
   previewPly = ply;
   previewers.forEach((fn) => fn(ply));
+}
+function backToGame() {
+  pinned.current = false;
+  setPreview(null);
 }
 function usePreview() {
   const [ply, setPly] = useState(previewPly);
@@ -252,36 +333,98 @@ function usePreview() {
   return ply;
 }
 
-// Keep the tooltip inside the graph near its ends.
-const tipPlace = (pct) => (pct < 18 ? { left: "0", translate: "0 0" } : pct > 82 ? { right: "0", translate: "0 0" } : { left: `${pct}%` });
+// The rendered width of an element, so the graph can draw at real pixel size and its
+// labels stay readable on a phone.
+function useWidth(ref, fallback, on) {
+  const [w, setW] = useState(fallback);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !window.ResizeObserver) return undefined;
+    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width) || fallback));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [on]);
+  return w;
+}
 
+const useLayoutEffect = (window.React || {}).useLayoutEffect; // missing only when the page is offline
 const moveNumber = (ply) => `${Math.ceil(ply / 2)}${ply % 2 ? "." : "..."}`;
 
-// Win% after each of your moves, under the board. Hovering a move shows that position on the
-// board (the pieces slide there) with the move and its numbers; leaving returns to the game.
-function WinGraph({ review, history, live }) {
-  const [hover, setHover] = useState(null); // index into review
-  if (review.length < 1) {
-    return html`<p class="muted graph-empty">Your win% after each move will build up here; hover it to replay the game.</p>`;
-  }
-  const W = 720, H = 210, padL = 34, padR = 14, padT = 14, padB = 30;
+// Win% after each of your moves, under the board. Hover, tap or drag along it to put that
+// position on the board (the pieces slide there); a mouse leaving returns to the game, a
+// tap or a click keeps the position until you go back.
+function WinGraph({ review, history }) {
+  const [hover, setHover] = useState(null); // index into review, while a pointer is on it
+  const ply = usePreview();
+  const wrapRef = useRef(null);
+  const svgRef = useRef(null);
+  const tipRef = useRef(null);
+  const scrub = useRef(null);
+  const has = review.length > 0;
+  const width = useWidth(wrapRef, 720, has);
   const n = review.length;
+  const W = Math.max(280, width), H = W < 520 ? 180 : 210, padL = 32, padR = 12, padT = 14, padB = 28;
   const x = (i) => padL + (n === 1 ? (W - padL - padR) / 2 : (i * (W - padL - padR)) / (n - 1));
+  const fromPly = review.findIndex((m) => m.ply !== null && m.ply === ply);
+  const active = hover !== null ? hover : fromPly >= 0 ? fromPly : null;
+  // Keep the tooltip inside the graph, measured in pixels, whatever the screen width.
+  useLayoutEffect(() => {
+    const tip = tipRef.current, wrap = wrapRef.current, svg = svgRef.current;
+    if (!tip || !wrap || !svg || active === null) return;
+    const sr = svg.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+    const cx = sr.left - wr.left + (x(active) * sr.width) / W;
+    const left = Math.max(0, Math.min(wr.width - tip.offsetWidth, cx - tip.offsetWidth / 2));
+    tip.style.left = `${left}px`;
+  });
+  if (!has) {
+    return html`<p class="muted graph-empty">Your win% after each move will build up here; hover or tap it to replay the game.</p>`;
+  }
   const y = (v) => padT + (1 - v / 100) * (H - padT - padB);
   const line = (key) => review.map((m, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(m[key]).toFixed(1)}`).join(" ");
   const area = `${line("played")} L${x(n - 1)},${y(0)} L${x(0)},${y(0)} Z`;
   const bad = (label) => label === "Blunder" || label === "Mistake";
   const step = n > 1 ? (W - padL - padR) / (n - 1) : W;
-  const enter = (i) => {
+  const show = (i) => {
     setHover(i);
     if (review[i].ply !== null && review[i].ply < history.length) setPreview(review[i].ply);
   };
-  const leave = () => { setHover(null); if (!live.current) setPreview(null); };
-  const h = hover === null ? null : review[hover];
-  return html`<div class="wingraph" onMouseLeave=${leave}>
+  const indexAt = (e) => {
+    const r = svgRef.current.getBoundingClientRect();
+    const px = ((e.clientX - r.left) * W) / r.width;
+    return n === 1 ? 0 : Math.max(0, Math.min(n - 1, Math.round((px - padL) / step)));
+  };
+  const leave = () => { setHover(null); if (!pinned.current) setPreview(null); };
+  function down(e) {
+    if (e.pointerType === "mouse") { pinned.current = true; show(indexAt(e)); return; }
+    // A finger: press and drag scrubs; letting go keeps the position on the board.
+    scrub.current = { was: pinned.current, ply: previewPly };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pinned.current = true;
+    show(indexAt(e));
+  }
+  function moveOn(e) {
+    if (e.pointerType === "mouse" || scrub.current) show(indexAt(e));
+  }
+  function up(e) {
+    if (e.pointerType === "mouse") return;
+    scrub.current = null;
+    setHover(null);
+  }
+  function cancel() {
+    // The browser took the gesture for a scroll: put things back as they were.
+    const s = scrub.current;
+    scrub.current = null;
+    setHover(null);
+    if (s) { pinned.current = s.was; setPreview(s.ply); }
+  }
+  const h = active === null ? null : review[active];
+  const every = Math.max(1, Math.ceil(n / Math.max(4, Math.floor((W - padL) / 46))));
+  return html`<div class="wingraph" ref=${wrapRef}>
     <div class="row spread"><h3>Your moves as win%</h3>
-      <span class="muted">Hover to see each position</span></div>
-    <svg viewBox=${`0 0 ${W} ${H}`} role="img" aria-label="win percentage after each of your moves; hover to replay">
+      <span class="muted">Hover, tap or drag to replay</span></div>
+    <svg ref=${svgRef} viewBox=${`0 0 ${W} ${H}`} role="img" aria-label="win percentage after each of your moves; hover or tap to replay"
+      onPointerDown=${down} onPointerMove=${moveOn} onPointerUp=${up} onPointerCancel=${cancel}
+      onPointerLeave=${(e) => e.pointerType === "mouse" && leave()}>
       <defs><linearGradient id="wg-fill" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="var(--accent)" stop-opacity="0.35" /><stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
       </linearGradient></defs>
@@ -291,15 +434,15 @@ function WinGraph({ review, history, live }) {
       <path d=${area} fill="url(#wg-fill)" />
       <path d=${line("best")} class="best" />
       <path d=${line("played")} class="played" />
-      ${h && html`<line x1=${x(hover)} x2=${x(hover)} y1=${padT} y2=${H - padB} class="cursor" />`}
-      ${review.map((m, i) => html`<circle key=${i} cx=${x(i)} cy=${y(m.played)} r=${hover === i ? 7 : m.taken ? 6 : 4.5}
-        class=${(bad(m.label) ? "dot bad" : "dot") + (m.taken ? " taken" : "")} />`)}
-      ${review.map((m, i) => html`<text key=${"x" + i} x=${x(i)} y=${H - 10} text-anchor="middle" class="axis">
-        ${m.ply ? moveNumber(m.ply) : "-"}</text>`).filter((_, i) => n <= 16 || i % Math.ceil(n / 16) === 0)}
+      ${h && html`<line x1=${x(active)} x2=${x(active)} y1=${padT} y2=${H - padB} class="cursor" />`}
+      ${review.map((m, i) => html`<circle key=${i} cx=${x(i)} cy=${y(m.played)} r=${active === i ? 7 : m.taken ? 6 : 4.5}
+        class=${(bad(m.label) ? "dot bad" : "dot") + (m.taken ? " taken" : "") + (active === i ? " on" : "")} />`)}
+      ${review.map((m, i) => html`<text key=${"x" + i} x=${x(i)} y=${H - 9} text-anchor="middle" class="axis">
+        ${m.ply ? moveNumber(m.ply) : "-"}</text>`).filter((_, i) => i % every === 0)}
       ${review.map((m, i) => html`<rect key=${"h" + i} x=${x(i) - step / 2} y="0" width=${step} height=${H}
-        class="hit" onMouseEnter=${() => enter(i)} onFocus=${() => enter(i)} tabindex="0" />`)}
+        class="hit" onFocus=${() => show(i)} onBlur=${leave} tabindex="0" />`)}
     </svg>
-    ${h && html`<div class="wg-tip" style=${tipPlace((100 * x(hover)) / W)}>
+    ${h && html`<div class="wg-tip" ref=${tipRef}>
       <strong>${h.ply ? moveNumber(h.ply) : ""} ${h.san}</strong> ${h.label}
       <span>you ${h.played.toFixed(0)}% · best ${h.best.toFixed(0)}%</span>
       ${h.taken && html`<span>taken back: not on the board any more</span>`}
@@ -309,60 +452,92 @@ function WinGraph({ review, history, live }) {
   </div>`;
 }
 
-// Replay the whole game from the start, one move every 0.7 s; the arrow keys step through it.
-function useReplay(history, live) {
+// Replay the whole game from the start, one move every 0.7 s; the arrow keys and the
+// step buttons move through it.
+function useReplay(history) {
   const [playing, setPlaying] = useState(false);
   const ply = usePreview();
   useEffect(() => {
     if (!playing) return undefined;
     const t = setInterval(() => {
       const next = (previewPly === null ? 0 : previewPly + 1);
-      if (next >= history.length) { setPlaying(false); live.current = false; setPreview(null); return; }
+      if (next >= history.length) { setPlaying(false); backToGame(); return; }
       setPreview(next);
     }, 700);
     return () => clearInterval(t);
   }, [playing, history.length]);
+  const step = (by) => {
+    const at = previewPly === null ? history.length - 1 : previewPly;
+    const next = Math.max(0, Math.min(history.length - 1, at + by));
+    setPlaying(false);
+    if (next === history.length - 1) { backToGame(); return; }
+    pinned.current = true;
+    setPreview(next);
+  };
   useEffect(() => {
     function key(e) {
       if (e.target instanceof HTMLInputElement || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
       e.preventDefault();
-      const at = previewPly === null ? history.length - 1 : previewPly;
-      const next = Math.max(0, Math.min(history.length - 1, at + (e.key === "ArrowRight" ? 1 : -1)));
-      live.current = true;
-      setPreview(next === history.length - 1 ? null : next);
-      if (next === history.length - 1) live.current = false;
+      step(e.key === "ArrowRight" ? 1 : -1);
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [history.length]);
-  const start = () => { live.current = true; setPreview(0); setPlaying(true); };
-  const stop = () => { setPlaying(false); live.current = false; setPreview(null); };
-  return { playing, start, stop, ply };
+  const start = () => { pinned.current = true; setPreview(0); setPlaying(true); };
+  const stop = () => { setPlaying(false); backToGame(); };
+  return { playing, start, stop, step, ply };
+}
+
+// Keep the current move in view inside the list, scrolling only the list itself (so the
+// page never jumps), whether it runs down (desktop) or across (phone).
+function keepInView(list, el) {
+  if (!list || !el) return;
+  if (list.scrollWidth > list.clientWidth) {
+    const l = el.offsetLeft, r = l + el.offsetWidth;
+    if (l < list.scrollLeft) list.scrollLeft = l - 8;
+    else if (r > list.scrollLeft + list.clientWidth) list.scrollLeft = r - list.clientWidth + 8;
+  }
+  if (list.scrollHeight > list.clientHeight) {
+    const t = el.offsetTop, b = t + el.offsetHeight;
+    if (t < list.scrollTop) list.scrollTop = t - 4;
+    else if (b > list.scrollTop + list.clientHeight) list.scrollTop = b - list.clientHeight + 4;
+  }
 }
 
 function MoveList({ sans }) {
   const ply = usePreview();
+  const listRef = useRef(null);
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) keepInView(list, list.querySelector(".mv.on") || list.querySelector("li:last-child"));
+  }, [sans.length, ply]);
   const rows = [];
   for (let i = 0; i < sans.length; i += 2) rows.push([i / 2 + 1, i + 1, sans[i], sans[i + 1]]);
+  // Mouse: hover previews and a click keeps it. Touch: a tap keeps it, a second tap lets go.
+  const toggle = (p) => {
+    if (previewPly === p && pinned.current) backToGame();
+    else { pinned.current = true; setPreview(p); }
+  };
   const cell = (p, san) => san && html`<button class=${"mv" + (ply === p ? " on" : "")}
-    onMouseEnter=${() => setPreview(p)} onMouseLeave=${() => setPreview(null)} onFocus=${() => setPreview(p)}
-    onBlur=${() => setPreview(null)}>${san}</button>`;
+    onPointerEnter=${(e) => e.pointerType === "mouse" && setPreview(p)}
+    onPointerLeave=${(e) => e.pointerType === "mouse" && !pinned.current && setPreview(null)}
+    onFocus=${() => setPreview(p)} onBlur=${() => !pinned.current && setPreview(null)}
+    onClick=${() => toggle(p)}>${san}</button>`;
   return html`<div class="panel">
     <h2>Moves</h2>
-    ${rows.length === 0 ? html`<p class="muted">No moves yet.</p>` : html`<ol class="movelist">
+    ${rows.length === 0 ? html`<p class="muted">No moves yet.</p>` : html`<ol class="movelist" ref=${listRef}>
       ${rows.map(([n, p, w, b]) => html`<li key=${n}><span class="muted">${n}.</span>${cell(p, w)}${cell(p + 1, b)}</li>`)}
     </ol>`}
-    <p class="muted">Hover a move to see the board then.</p>
+    <p class="muted">Hover or tap a move to see the board then.</p>
   </div>`;
 }
 
 function ChessVisual({ view, onMove }) {
   const v = view.visual;
   const canMove = !view.done && view.question && view.question.kind === "decision";
-  const live = useRef(false); // true while the replay or the arrow keys hold the board
-  useEffect(() => { setPreview(null); return () => setPreview(null); }, [view.id]); // a new game starts live
+  useEffect(() => { backToGame(); return backToGame; }, [view.id]); // a new game starts live
   const history = v.history || [];
-  const replay = useReplay(history, live);
+  const replay = useReplay(history);
   const ply = replay.ply;
   const viewing = v.mode === "play" && ply !== null && ply < history.length ? history[ply] : null;
   const shown = viewing ? { ...v, ...viewing, moves: [], hint: null } : v;
@@ -371,7 +546,7 @@ function ChessVisual({ view, onMove }) {
     const kind = v.drill === "mate" ? "Mate in one" : "Board vision";
     const finished = v.drill_no >= v.drills;
     return html`
-      <div class="panel stage-panel arena">
+      <div class="panel stage-panel arena chess-stage">
         <div class="row spread">
           <h2>${finished ? "All drills done" : `Drill ${v.drill_no + 1} of ${v.drills}: ${kind}`}</h2>
           <span class="muted">${v.side} to move${v.highlight ? ` · the piece on ${v.highlight} is outlined` : ""}</span>
@@ -380,20 +555,25 @@ function ChessVisual({ view, onMove }) {
       </div>`;
   }
   return html`
-    <div class="panel stage-panel arena">
+    <div class="panel stage-panel arena chess-stage">
       <div class="row spread">
         <h2>${v.result ? `Game over: ${v.result}` : `You play ${v.hero}`}</h2>
         <div class="row">
-          <span class="muted">${v.side} to move</span>
+          <span class=${"turn-chip" + (canMove && !viewing ? " yours" : "")}>${v.side} to move</span>
           ${history.length > 1 && html`<button class="quiet" onClick=${replay.playing ? replay.stop : replay.start}>
             ${replay.playing ? "Stop replay" : "Replay game"}</button>`}
         </div>
       </div>
       ${!viewing && v.log.map((line, i) => html`<p key=${i} class="muted">${line}</p>`)}
-      <${AnimatePresence}>${viewing && html`<${motion.p} key="viewing" class="viewing"
+      <${AnimatePresence}>${viewing && html`<${motion.div} key="viewing" class="viewing"
         initial=${{ opacity: 0, y: -6 }} animate=${{ opacity: 1, y: 0 }} exit=${{ opacity: 0 }}>
-        ${ply === 0 ? "The start position" : `After ${moveNumber(ply)} ${viewing.san}`} · ${replay.playing ? "replaying" : "arrow keys step, move away to return"}
-      </${motion.p}>`}</${AnimatePresence}>
+        <span class="viewing-text">${ply === 0 ? "The start position" : `After ${moveNumber(ply)} ${viewing.san}`}${replay.playing ? " · replaying" : ""}</span>
+        <span class="viewing-ctl">
+          <button class="quiet step" aria-label="previous move" onClick=${() => replay.step(-1)} disabled=${ply === 0}>‹</button>
+          <button class="quiet step" aria-label="next move" onClick=${() => replay.step(1)}>›</button>
+          <button class="quiet live-btn" onClick=${replay.stop}>Back to game</button>
+        </span>
+      </${motion.div}>`}</${AnimatePresence}>
       <div class="row board-row">
         ${board}
         <${EvalBar} review=${v.review} />
@@ -402,11 +582,11 @@ function ChessVisual({ view, onMove }) {
         initial=${{ opacity: 0, y: 6 }} animate=${{ opacity: 1, y: 0 }}>
         ${v.hint.best ? `${v.hint.played} was the engine's best move.` : `Best was ${v.hint.san} (the arrow); you played ${v.hint.played}.`}</${motion.p}>`}
       ${canMove && !viewing && html`<${HintButton} key=${v.sans.length} />`}
-      <${WinGraph} review=${v.review} history=${history} live=${live} />
+      <${WinGraph} review=${v.review} history=${history} />
     </div>`;
 }
 
-// The move list sits in the side rail; hovering a move shows that position too.
+// The move list sits in the side rail; hovering or tapping a move shows that position too.
 function ChessSide({ view }) {
   const v = view.visual;
   if (v.mode === "drills") return null;

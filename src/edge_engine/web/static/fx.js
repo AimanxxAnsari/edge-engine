@@ -10,6 +10,21 @@ export const motion = M ? M.motion : plain;
 export const AnimatePresence = M ? M.AnimatePresence : ({ children }) => children;
 export const MotionConfig = M ? M.MotionConfig : ({ children }) => children;
 
+// --- motion tokens ------------------------------------------------------------------------
+// One place for how things move, so screens, tiles and sheets feel like one system. The
+// CSS durations (--dur-*) in style.css match these. Springs settle fast and overshoot a
+// little; nothing here ever waits for an animation before accepting input.
+export const MOTION = {
+  fast: 0.12, // presses, toggles
+  base: 0.22, // panels, reveals
+  slow: 0.4, // screen changes, the featured tile
+  ease: [0.2, 0.8, 0.2, 1], // a quick start and a soft landing
+  spring: { type: "spring", stiffness: 420, damping: 34, mass: 0.9 }, // screens, sheets
+  springSoft: { type: "spring", stiffness: 260, damping: 26 }, // tiles arriving
+  springPop: { type: "spring", stiffness: 500, damping: 22 }, // badges, the streak pill
+  stagger: 0.035, // between tiles in a shelf
+};
+
 // --- settings ---------------------------------------------------------------------------
 
 const KEYS = { theme: "ee-theme", sound: "ee-sound", motion: "ee-motion" };
@@ -39,12 +54,21 @@ const settings = {
 };
 const listeners = new Set();
 
+// The browser bar and phone status bar colour for each theme: the desk bar's colour.
+// theme-boot.js uses the same two values before the first paint.
+const THEME_COLOR = { light: "#fbfcfd", dark: "#19212c" };
+
 function applyToPage() {
   const root = document.documentElement;
   if (settings.theme === "system") delete root.dataset.theme;
   else root.dataset.theme = settings.theme;
   if (settings.motion) delete root.dataset.motion;
   else root.dataset.motion = "off";
+  // Each meta keeps its own media query; a forced theme sets both to the same colour.
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    const own = (m.media || "").includes("dark") ? "dark" : "light";
+    m.content = THEME_COLOR[settings.theme === "system" ? own : settings.theme];
+  });
 }
 
 function change(patch) {
@@ -221,4 +245,31 @@ export const RANKS = [
 export function rankOf(points, answers) {
   const share = answers ? points / answers : 0;
   return { ...RANKS.find((r) => share >= r.min - 1e-9), share };
+}
+
+// --- tiles that lean toward the pointer ---------------------------------------------------------
+
+const fine = () => window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+// Pointer handlers that tilt an element a few degrees toward the cursor and move a soft
+// highlight with it, through CSS variables (--rx, --ry, --mx, --my) so the transform stays
+// in CSS. Only with a mouse or trackpad and only when motion is on; touch gets the press.
+export function tiltHandlers(max = 5) {
+  return {
+    onPointerMove: (e) => {
+      if (e.pointerType !== "mouse" || !fine() || !motionAllowed()) return;
+      const el = e.currentTarget;
+      const r = el.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width;
+      const y = (e.clientY - r.top) / r.height;
+      el.style.setProperty("--rx", `${((0.5 - y) * max).toFixed(2)}deg`);
+      el.style.setProperty("--ry", `${((x - 0.5) * max).toFixed(2)}deg`);
+      el.style.setProperty("--mx", `${(x * 100).toFixed(1)}%`);
+      el.style.setProperty("--my", `${(y * 100).toFixed(1)}%`);
+    },
+    onPointerLeave: (e) => {
+      const el = e.currentTarget;
+      for (const v of ["--rx", "--ry", "--mx", "--my"]) el.style.removeProperty(v);
+    },
+  };
 }

@@ -7,6 +7,7 @@ same from-scratch truth functions. The Claude tutor stays in the terminal.
 ```
 edge-engine serve            # http://127.0.0.1:8765/ opens in your browser
 edge-engine serve --no-log   # play without saving answers
+edge-engine serve --allow-host mymac.tailnet.ts.net   # also answer to this name (phone over Tailscale)
 ```
 
 Games get a page one at a time, each with its own visuals. So far: the dice demo, chess,
@@ -39,7 +40,30 @@ like an action bar. The left rail holds the status (answers, points, how many ri
 streak and a meter towards the next streak mark) and the game's own supporting panels: the
 chess move list and win% graph, the blackjack strategy chart and last hand, the poker decision
 bars and last hand. The right rail holds the answers as they are revealed. Below about 1180 px
-the status drops under the game; on a phone everything stacks with the game first.
+the status drops under the game.
+
+**On a phone** (700 px wide or less) the page is one column: the game first, then a segmented
+control (Answers, Status, and Details when the game has side panels) that switches the rail
+shown under it. The question card becomes a sheet stuck to the bottom of the screen, in reach
+of your thumb; its grip folds it down to the prompt line, and after each answer it shows a
+short result line with "See why", which opens the Answers tab. Market making (at the quote)
+and the coin flip (at the bet) start with the sheet folded, because their picture has its
+own controls for that question. Number boxes open the decimal keypad and are at least 16 px,
+so iOS does not zoom; a `+/-` key sits beside them because that keypad has no minus. Key
+hints are hidden on touch screens and every control is at least 44 px. The layout respects
+the notch and the home bar (safe areas).
+
+**Add to home screen.** The page has a web app manifest and icons, so a phone can install it
+and open it full screen. There is no service worker: the page needs unpkg.com for React
+anyway, and the server must be running.
+
+**Playing on your phone over Tailscale.** The server still listens on `127.0.0.1` only.
+`tailscale serve` forwards your tailnet to that local port. It is expected to pass the
+tailnet name in the `Host` header (not yet checked on a real tailnet), which the server
+refuses by default. Start the server with
+`--allow-host <machine>.<tailnet>.ts.net` (repeatable, exact names only), then run
+`tailscale serve 8765`. If the name is wrong, the refusal message names the host it got.
+The icons are drawn by `scripts/make_icons.py`.
 
 **The arena.** Each game opens with a banner: its emblem drawn large, its name in big type
 and one line on what it trains. The game sits on a lit stage, with a spotlight from above and a
@@ -132,7 +156,11 @@ answered the count, or straight away with training wheels on.
 
 ## Chess
 
-Click a piece to see where it can go, then click the square. A promotion asks which piece.
+Drag a piece to its square, or tap it to see where it can go and tap the square. Both work
+with a mouse or a finger; on a touch screen the dragged piece rides above your finger so you
+can see where it lands. A promotion asks which piece, and can be cancelled. On a phone, tap
+or slide along the win% graph to put that position on the board, and use Back to game to
+return.
 You can also type the move (`Nf3` or `g1f3`). The move goes through the same question card
 as any other answer, so training wheels work as usual.
 
@@ -175,7 +203,8 @@ Settings: strategy, count or drill mode, the number of hands and the number of d
 ## Backgammon
 
 You are X, the dark checkers, moving from 24 to 1. Click one of your checkers (they are
-outlined when they can move), then one of the dots, once for each die. The board updates as
+outlined when they can move), then a lit point, once for each die. Taps that land a little off
+a point go to the nearest point that can act, because the points are narrow on a phone. The board updates as
 you go, used dice grey out, and Undo starts again. When the last die is used, the play is
 sent. You can also pick from the list or type the play (`13/8 8/5`).
 
@@ -369,7 +398,9 @@ So it:
 
 - listens on `127.0.0.1` only;
 - refuses requests whose `Host` header is not `127.0.0.1` or `localhost`. This stops DNS
-  rebinding, where a website points its own name at `127.0.0.1` to talk to local servers;
+  rebinding, where a website points its own name at `127.0.0.1` to talk to local servers.
+  `--allow-host` adds exact names you choose, for that run only (for Tailscale); it takes no
+  wildcards, ports or schemes;
 - accepts only JSON bodies. A web page can send a form to any address, but it cannot send
   JSON to another site without that site agreeing first (a CORS preflight), and this server
   never agrees;
@@ -385,9 +416,9 @@ internet connection when the page loads; the terminal games don't.
 1. Give the module a `visual(state)` that returns plain data for drawing, and nothing the
    player is about to be asked.
 2. Write `static/<game>.js`: an ES module whose default export is the game's entry
-   (`Visual`, `screen`, `boardAnswers`, `options`). Shared pieces come from `core.js`
+   (`Visual`, `screen`, `boardAnswers`, `foldSheet`, `options`). Shared pieces come from `core.js`
    (React handles, the server call) and `cards.js` (playing cards).
 3. Import it in `static/app.js` and add it to `GAMES`.
-4. Add the game's name to `WEB_GAMES` in `web/server.py`. The server serves every `.js`
-   and `.css` file in `static/`, so there is no file list to update.
+4. Add the game's name to `WEB_GAMES` in `web/server.py`. The server serves every `.js`,
+   `.css`, `.png`, `.svg` and `.webmanifest` file in `static/`, so there is no file list to update.
 5. Test the view, and play it through the server with scripted answers against `Session`.

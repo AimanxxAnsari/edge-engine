@@ -9,22 +9,33 @@ function totalText(hand) {
   return `${hand.soft ? "soft" : "hard"} ${hand.total}`;
 }
 
-function HandView({ hand, title, small, dealer }) {
+// The order cards come out of the shoe at the start of a hand: you, dealer, you, dealer.
+// Later cards (hits) come straight away.
+const STEP = 0.22;
+const dealDelay = (i, dealer) => (i < 2 ? i * 2 * STEP + (dealer ? STEP : 0) : 0.05);
+
+// `deal` changes with each new hand so its cards are dealt again. A player's card is keyed
+// by its face too, so the second card of a split hand is dealt in; the dealer's are not,
+// so the hole card turns over in place when the server shows it.
+function HandView({ hand, title, small, dealer, deal = "", instant = false }) {
   const flags = [hand.doubled && "doubled", hand.surrendered && "surrendered", hand.split && "split"]
     .filter(Boolean);
+  const total = totalText(hand);
+  const many = hand.cards.length >= (small ? 5 : 4);
   return html`
-    <div class=${"bj-hand" + (hand.active ? " active" : "")}>
+    <div class=${"bj-hand" + (hand.active ? " active" : "") + (small ? " small" : "")}>
       <div class="bj-hand-row">
-        <div class="bj-cards">
-          ${hand.cards.map((c, i) => html`<${PlayingCard} key=${i} card=${c} small=${small}
-            delay=${small ? 0 : i * 0.14} flip=${dealer && i === 1} />`)}
+        <div class=${"bj-cards" + (many ? " fan" : "") + (hand.cards.length >= 7 ? " crowd" : "")}>
+          ${hand.cards.map((c, i) => html`<${PlayingCard} key=${deal + "-" + i + (dealer ? "" : "-" + c)} card=${c} small=${small}
+            instant=${instant} delay=${small ? 0 : dealDelay(i, dealer)} />`)}
         </div>
         ${!small && hand.bet !== undefined && html`<${ChipStack} amount=${hand.bet} label="bet" />`}
       </div>
       <div class="bj-label">
-        <strong>${title}</strong> ${totalText(hand)}
-        ${hand.bet !== undefined ? ` · bet ${hand.bet}` : ""}
-        ${flags.length ? ` · ${flags.join(", ")}` : ""}
+        <strong>${title}</strong>
+        ${total && html`<span class=${"bj-total" + (hand.total > 21 ? " bust" : "")}>${total}</span>`}
+        ${hand.bet !== undefined && html`<span class="bj-meta">bet ${hand.bet}</span>`}
+        ${flags.length > 0 && html`<span class="bj-meta">${flags.join(", ")}</span>`}
       </div>
     </div>`;
 }
@@ -51,7 +62,7 @@ function StrategyChart({ chart }) {
   const sections = [["hard", "Hard totals"], ["soft", "Soft totals"], ["pair", "Pairs"]];
   const here = (key, i) => chart.here && chart.here.row === key && chart.here.up === chart.ups[i];
   return html`
-    <details class="panel wheels">
+    <details class="panel wheels bj-chart-panel">
       <summary><strong>Basic strategy chart</strong>
         ${chart.here ? " (your hand is outlined)" : ""}</summary>
       <div class="chart-wrap">
@@ -80,40 +91,58 @@ function PreviousHand({ prev }) {
   return html`
     <div class="panel">
       <h2>Last hand (hand ${prev.hand_no})</h2>
-      <${HandView} hand=${prev.dealer} title="Dealer" small=${true} />
-      ${prev.hands.map((h, i) => html`<${HandView} key=${i} hand=${h} title=${title(i)} small=${true} />`)}
+      <div class="bj-prev">
+        <${HandView} hand=${prev.dealer} title="Dealer" small=${true} instant=${true} />
+        ${prev.hands.map((h, i) => html`<${HandView} key=${i} hand=${h} title=${title(i)} small=${true} instant=${true} />`)}
+      </div>
       ${prev.log.map((line, i) => html`<p key=${i} class="muted">${line}</p>`)}
     </div>`;
+}
+
+// Between hands in count mode the cards to count stay on the felt (they are also in the
+// side rail, but on a phone that rail is a tab away). Shown at once: the count is timed.
+function LastHandOnFelt({ prev }) {
+  const title = (i) => (prev.hands.length > 1 ? `Hand ${i + 1}` : "You");
+  return html`<div class="bj-last">
+    <div class="bj-dealer"><${HandView} hand=${prev.dealer} title="Dealer" instant=${true} deal=${"p" + prev.hand_no} /></div>
+    <div class=${"bj-hands" + (prev.hands.length > 1 ? " multi" : "")}>
+      ${prev.hands.map((h, i) => html`<${HandView} key=${i} hand=${h} title=${title(i)} instant=${true} deal=${"p" + prev.hand_no} />`)}
+    </div>
+  </div>`;
 }
 
 function BlackjackVisual({ view, revealed }) {
   const v = view.visual;
   if (v.mode === "drill") {
     return html`
-      <div class="panel felt">
+      <div class="panel felt table tbl-felt bj-drill">
         <h2>${v.cards.length ? `Count drill: cards ${v.first}-${v.last} of ${v.total}` : "Drill finished"}</h2>
         <div class="bj-cards">
-          ${v.cards.map((c, i) => html`<${PlayingCard} key=${v.first + "-" + i} card=${c} />`)}
+          ${v.cards.map((c, i) => html`<${PlayingCard} key=${v.first + "-" + i} card=${c} instant=${true} />`)}
         </div>
       </div>`;
   }
   const sign = v.net > 0 ? "+" : "";
   const title = (i) => (v.hands.length > 1 ? `Hand ${i + 1}` : "You");
+  const deal = String(v.round);
   return html`
-    <div class="panel felt stage-panel table">
+    <div class="panel felt stage-panel table tbl-felt bj-table">
       <${NetBanner} net=${v.net} unit=" units" />
-      <div class="row spread">
+      <div class="tbl-head">
         <h2>${v.stage === "done" ? "All hands played" : `Hand ${v.round + 1} of ${v.rounds}`}</h2>
-        <span>net ${sign}${v.net} units</span>
+        <span class=${"tbl-net" + (v.net > 0 ? " up" : v.net < 0 ? " down" : "")}>net ${sign}${v.net} units</span>
         <${Shoe} left=${v.cards_left} />
       </div>
-      ${v.shuffled && html`<p>The shoe has been shuffled: the count starts again at 0.</p>`}
+      ${v.shuffled && html`<p class="tbl-note">The shoe has been shuffled: the count starts again at 0.</p>`}
       ${v.dealer
         ? html`
-          <${HandView} hand=${v.dealer} title="Dealer" dealer=${true} />
-          ${v.hands.map((h, i) => html`<${HandView} key=${i} hand=${h} title=${title(i)} />`)}`
-        : v.stage === "bet" && html`<p>Count the cards from the last hand, then place your bet.</p>`}
-      ${v.log.map((line, i) => html`<p key=${i}>${line}</p>`)}
+          <div class="bj-dealer"><${HandView} hand=${v.dealer} title="Dealer" dealer=${true} deal=${deal} /></div>
+          <div class=${"bj-hands" + (v.hands.length > 1 ? " multi" : "")} data-count=${v.hands.length}>
+            ${v.hands.map((h, i) => html`<${HandView} key=${i} hand=${h} title=${title(i)} deal=${deal} />`)}
+          </div>`
+        : v.stage === "bet" && html`<p class="tbl-note">Count the cards from the last hand, then place your bet.</p>
+          ${v.previous && html`<${LastHandOnFelt} prev=${v.previous} />`}`}
+      ${v.log.length > 0 && html`<div class="tbl-log">${v.log.map((line, i) => html`<p key=${i}>${line}</p>`)}</div>`}
       <p class="bj-rules">${v.rules}</p>
     </div>
     ${v.mode === "count" && v.stage === "decide" && html`<${CountHud} round=${v.round} revealed=${revealed} />`}`;
