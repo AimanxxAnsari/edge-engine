@@ -1,4 +1,4 @@
-// Backgammon page: board you click to move.
+// Backgammon page: a board you tap or click to move.
 import { html, useState, useEffect, useRef } from "./core.js";
 import { motion, motionAllowed, play } from "./fx.js";
 import { Die } from "./dice.js";
@@ -71,13 +71,14 @@ function flights(prev, next) {
   return out;
 }
 
-function Checkers({ n, x, top, mine, label, landing = 0 }) {
+function Checkers({ n, x, top, mine, label, landing = 0, picked = false }) {
   const count = Math.abs(n);
   const shown = Math.min(count, 5) - Math.min(landing, Math.min(count, 5));
   const out = [];
   for (let i = 0; i < shown; i++) {
     const cy = top ? CR + 2 + i * 2 * CR : BH - CR - 2 - i * 2 * CR;
-    out.push(html`<circle key=${i} cx=${x} cy=${cy} r=${CR - 1} class=${"checker " + (mine ? "me" : "them")} />`);
+    const cls = "checker " + (mine ? "me" : "them") + (picked && i === shown - 1 ? " picked" : "");
+    out.push(html`<circle key=${i} cx=${x} cy=${cy} r=${CR - 1} class=${cls} />`);
   }
   if (count > 5) {
     const cy = top ? CR + 2 + 4 * 2 * CR : BH - CR - 2 - 4 * 2 * CR;
@@ -119,22 +120,48 @@ function BgBoard({ v, tree, onMove, disabled, screen }) {
     if (!targets.has(m.dst) || targets.get(m.dst).die > m.die) targets.set(m.dst, m);
   }
 
-  function clickSource(src) {
-    if (disabled || !tree) return;
-    setSelected(sources.has(src) ? src : null);
+  const live = !disabled && !!tree;
+
+  function choose(m) {
+    const next = [...moves, m];
+    setMoves(next);
+    setSelected(null);
+    const child = node.next[m.key];
+    if (child.play && Object.keys(child.next).length === 0) onMove(child.play);
   }
-  function clickPoint(p) {
-    if (disabled || !tree) return;
-    if (selected !== null && targets.has(p)) {
-      const m = targets.get(p);
-      const next = [...moves, m];
-      setMoves(next);
-      setSelected(null);
-      const child = node.next[m.key];
-      if (child.play && Object.keys(child.next).length === 0) onMove(child.play);
-      return;
-    }
-    clickSource(p);
+
+  // The place under a board point: 1-24, 25 for the bar, 0 for the tray, and which half.
+  function placeAt(bx, by) {
+    const top = by < BH / 2;
+    if (bx >= 6 * PW && bx < 6 * PW + BARW) return { place: 25, top };
+    if (bx >= 12 * PW + BARW) return { place: 0, top };
+    const k = Math.max(0, Math.min(11, Math.floor(bx < 6 * PW ? bx / PW : (bx - BARW) / PW)));
+    return { place: top ? 13 + k : 12 - k, top };
+  }
+  const centreX = (p) => (p === 25 ? BAR_X : p === 0 ? TRAY_X : pointX(p) + PW / 2);
+
+  // Points are narrower than a finger on a phone, so a tap that misses goes to the nearest
+  // place that can act (a target if a checker is picked, else a checker that can move),
+  // within 22 screen pixels of its middle but never past three quarters of a column, so a
+  // tap on an empty point next door does not play a move you did not mean.
+  function tap(e) {
+    if (!live) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const s = BW / r.width;
+    const bx = (e.clientX - r.left) * s;
+    const by = (e.clientY - r.top) * s - 22;
+    const { place, top } = placeAt(bx, by);
+    if (selected !== null && targets.has(place)) { choose(targets.get(place)); return; }
+    if (sources.has(place)) { setSelected(place === selected ? null : place); return; }
+    const sameHalf = (p) => p === 0 || p === 25 || isTop(p) === top;
+    const near = (set) => [...set].filter(sameHalf)
+      .map((p) => [p, Math.abs(centreX(p) - bx)]).filter(([, d]) => d <= Math.min(22 * s, PW * 0.75))
+      .sort((a, b) => a[1] - b[1])[0];
+    const t = selected !== null ? near(targets.keys()) : null;
+    if (t) { choose(targets.get(t[0])); return; }
+    const src = near(sources);
+    if (src) { setSelected(src[0]); return; }
+    setSelected(null);
   }
 
   const tris = [];
@@ -145,9 +172,9 @@ function BgBoard({ v, tree, onMove, disabled, screen }) {
     const top = isTop(p);
     const tip = top ? TRI : BH - TRI;
     const base = top ? 0 : BH;
-    const cls = "tri " + (p % 2 ? "odd" : "even") + (p === selected ? " sel" : "") + (p === v.focus ? " focus" : "");
-    tris.push(html`<polygon key=${"t" + p} points=${`${x},${base} ${x + PW},${base} ${x + PW / 2},${tip}`}
-      class=${cls} onClick=${() => clickPoint(p)} />`);
+    const cls = "tri " + (p % 2 ? "odd" : "even") + (p === selected ? " sel" : "") + (targets.has(p) ? " tgt" : "")
+      + (p === v.focus ? " focus" : "");
+    tris.push(html`<polygon key=${"t" + p} points=${`${x},${base} ${x + PW},${base} ${x + PW / 2},${tip}`} class=${cls} />`);
     tris.push(html`<text key=${"l" + p} x=${x + PW / 2} y=${top ? -6 : BH + 15} class="pt-num">${p}</text>`);
     const n = board.points[p - 1];
     if (n !== 0) {
@@ -155,15 +182,14 @@ function BgBoard({ v, tree, onMove, disabled, screen }) {
       const label = shots !== undefined
         ? html`<text key="s" x=${x + PW / 2} y=${top ? TRI + 18 : BH - TRI - 8} class="shot-label">${shots} shots</text>`
         : null;
-      stacks.push(html`<g key=${"c" + p} onClick=${() => clickPoint(p)}
-        class=${sources.has(p) && tree && !disabled ? "movable" : ""}>
-        <${Checkers} n=${n} x=${x + PW / 2} top=${top} mine=${n > 0} label=${label}
+      stacks.push(html`<g key=${"c" + p} class=${sources.has(p) && live ? "movable" : ""}>
+        <${Checkers} n=${n} x=${x + PW / 2} top=${top} mine=${n > 0} label=${label} picked=${p === selected}
           landing=${landing[(n > 0 ? "m" : "t") + p] || 0} /></g>`);
     }
     if (targets.has(p)) {
-      const cy = top ? TRI - 12 : BH - TRI + 12;
-      marks.push(html`<circle key=${"m" + p} cx=${x + PW / 2} cy=${cy} r="8" class="target"
-        onClick=${() => clickPoint(p)} />`);
+      // A ghost checker where the moving one would land.
+      const spot = stackTop(String(p), Math.max(n, 0) + 1, true);
+      marks.push(html`<circle key=${"m" + p} cx=${spot.x} cy=${spot.y} r=${CR - 2} class="target ghost-checker" />`);
     }
   }
   const barX = 6 * PW;
@@ -171,24 +197,22 @@ function BgBoard({ v, tree, onMove, disabled, screen }) {
   return html`
     <div class="bg-wrap">
       ${v.roll && html`<${BgDice} roll=${v.roll} used=${moves.map((m) => m.die)} />`}
-      <svg class="bg-board" viewBox=${`0 -22 ${BW} ${BH + 44}`} role="img" aria-label="backgammon board">
+      <svg class=${"bg-board" + (live ? " live" : "")} viewBox=${`0 -22 ${BW} ${BH + 44}`} role="img"
+        aria-label="backgammon board" onClick=${tap}>
         <rect x="0" y="0" width=${BW} height=${BH} class="bg-felt" />
         ${tris}
-        <rect x=${barX} y="0" width=${BARW} height=${BH} class=${"bg-bar" + (selected === 25 ? " sel" : "")}
-          onClick=${() => clickSource(25)} />
-        <rect x=${trayX} y="0" width=${TRAYW} height=${BH} class=${"bg-tray" + (targets.has(0) ? " can-off" : "")}
-          onClick=${() => clickPoint(0)} />
+        <rect x=${barX} y="0" width=${BARW} height=${BH} class=${"bg-bar" + (selected === 25 ? " sel" : "")} />
+        <rect x=${trayX} y="0" width=${TRAYW} height=${BH} class=${"bg-tray" + (targets.has(0) ? " can-off" : "")} />
         ${stacks}
-        ${board.bar > 0 && html`<g onClick=${() => clickSource(25)}>
-          <circle cx=${barX + BARW / 2} cy=${BH / 2 + 40} r=${CR - 1} class="checker me" />
+        ${board.bar > 0 && html`<g class=${sources.has(25) && live ? "movable" : ""}>
+          <circle cx=${barX + BARW / 2} cy=${BH / 2 + 40} r=${CR - 1} class=${"checker me" + (selected === 25 ? " picked" : "")} />
           <text x=${barX + BARW / 2} y=${BH / 2 + 45} class="checker-n me">${board.bar}</text></g>`}
         ${board.opp_bar > 0 && html`<g>
           <circle cx=${barX + BARW / 2} cy=${BH / 2 - 40} r=${CR - 1} class="checker them" />
           <text x=${barX + BARW / 2} y=${BH / 2 - 35} class="checker-n them">${board.opp_bar}</text></g>`}
         <text x=${trayX + TRAYW / 2} y=${BH - 12} class="tray-n">${board.off} off</text>
         <text x=${trayX + TRAYW / 2} y="22" class="tray-n">${board.opp_off} off</text>
-        ${targets.has(0) && html`<circle cx=${trayX + TRAYW / 2} cy=${BH - 50} r="9" class="target"
-          onClick=${() => clickPoint(0)} />`}
+        ${targets.has(0) && html`<circle cx=${trayX + TRAYW / 2} cy=${BH - 50} r=${CR - 2} class="target ghost-checker" />`}
         ${marks}
         ${flying.map((f, i) => html`<${motion.circle} key=${f.key} r=${CR - 1} class=${"checker flyer " + (f.mine ? "me" : "them")}
           initial=${{ cx: f.from.x, cy: f.from.y, scale: 1 }} animate=${{ cx: f.to.x, cy: f.to.y, scale: [1, 1.25, 1] }}
@@ -196,8 +220,8 @@ function BgBoard({ v, tree, onMove, disabled, screen }) {
       </svg>
       ${tree && html`
         <div class="row">
-          <span class="muted">${moves.length ? "Your moves: " + moves.map(moveText).join(" ") : "Click a checker, then where it goes."}</span>
-          ${moves.length > 0 && html`<button onClick=${() => { setMoves([]); setSelected(null); }}>Undo</button>`}
+          <span class="muted">${moves.length ? "Your moves: " + moves.map(moveText).join(" ") : "Tap a checker, then where it goes."}</span>
+          ${moves.length > 0 && html`<button class="bg-undo" onClick=${() => { setMoves([]); setSelected(null); }}>Undo</button>`}
         </div>`}
     </div>`;
 }

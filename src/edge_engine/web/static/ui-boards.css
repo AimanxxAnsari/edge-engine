@@ -1,0 +1,158 @@
+/* boards: phone and refresh styles for chess and backgammon. Loaded after style.css, so
+   these rules override it. Animations here carry no !important, so the motion toggle and
+   the reduced-motion setting in style.css still switch them off. */
+
+/* --- chess board ------------------------------------------------------------------- */
+
+/* The board shrinks with its row and never grows past what fits on screen in height,
+   leaving room for the trays and the header around it. */
+.chess-stage, .chess-stage .board-row { min-width: 0; }
+/* The eval bar sits right beside the board, the pair centred on the stage. */
+.chess-stage .board-row { gap: 10px; justify-content: center; }
+.arena.chess-stage .board-wrap { margin: 0; }
+.board-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  max-width: max(260px, min(560px, calc(100vh - 250px)));
+  max-width: max(260px, min(560px, calc(100svh - 250px)));
+}
+.board {
+  border-radius: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 0 0 1px var(--edge);
+}
+/* Only a board you can move on takes over touch, so a replayed board still scrolls. */
+.board.live { touch-action: none; cursor: pointer; }
+.board.dragging { cursor: grabbing; }
+.board .piece, .board .target, .board .coord, .board .ghost, .board .drop-halo,
+.board .drop-sq, .board .last-ring, .board .check-glow, .board .best-arrow { pointer-events: none; }
+.board .sq { cursor: inherit; }
+
+/* Last move: a warm wash on both squares and a thin amber frame on the landing one. */
+.board .sq.light.last { fill: color-mix(in srgb, var(--accent) 50%, var(--sq-light)); }
+.board .sq.dark.last { fill: color-mix(in srgb, var(--accent) 58%, var(--sq-dark)); }
+.board .sq.last-from { fill-opacity: 0.85; }
+/* The frame flashes in rather than the square fill, which interpolates badly in SVG. */
+.board .sq.last { animation: none; }
+.board .last-ring { fill: none; stroke: var(--accent); stroke-width: 3; opacity: 0.9; animation: ub-land 600ms ease-out; }
+@keyframes ub-land { from { stroke-width: 9; opacity: 0; } }
+
+/* Selected piece: cyan, the secondary data colour. */
+.board .sq.light.selected { fill: color-mix(in srgb, var(--cyan) 45%, var(--sq-light)); }
+.board .sq.dark.selected { fill: color-mix(in srgb, var(--cyan) 55%, var(--sq-dark)); }
+
+/* Check: the square keeps its colour and the king glows red from the middle. */
+.board .check-core { stop-color: var(--bad); stop-opacity: 1; }
+.board .check-mid { stop-color: var(--bad); stop-opacity: 0.8; }
+.board .check-edge { stop-color: var(--bad); stop-opacity: 0.25; }
+.board .check-glow { stroke: var(--bad); stroke-width: 3; animation: ub-check 1.2s ease-in-out infinite; }
+@keyframes ub-check { 50% { opacity: 0.7; } }
+
+/* Legal targets: soft dots, a ring for captures; the one under a dragged piece grows. */
+.board .target { fill: color-mix(in srgb, var(--ink) 30%, transparent); transition: r 120ms ease-out; }
+.board .target.capture { fill: none; stroke: color-mix(in srgb, var(--ink) 38%, transparent); stroke-width: 5; }
+.board .target.hot { fill: var(--accent); }
+.board .target.capture.hot { fill: none; stroke: var(--accent); }
+
+/* While dragging: the square under the pointer, and on touch a halo bigger than the
+   finger so you can see where the piece will land. */
+.board .drop-sq { fill: none; stroke: var(--muted); stroke-width: 3; stroke-dasharray: 6 5; }
+.board .drop-sq.legal { stroke: var(--accent); stroke-dasharray: none; }
+.board .drop-halo { fill: color-mix(in srgb, var(--muted) 22%, transparent); }
+.board .drop-halo.legal { fill: color-mix(in srgb, var(--accent) 30%, transparent); }
+.board .ghost { filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.45)); }
+
+/* A pressed piece lifts a little, so a tap feels like it took. */
+.board .piece { transform-box: fill-box; transform-origin: center; transition: transform 120ms ease-out; }
+.board .piece.pressed { transform: scale(1.12); }
+
+.coord.coord-rank { dominant-baseline: hanging; }
+.promo { gap: 6px; flex-wrap: wrap; }
+.promo button { min-width: 44px; min-height: 40px; text-transform: uppercase; }
+
+/* Whose move it is, as a chip; amber when it is yours. */
+.turn-chip {
+  padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--muted); font-size: 0.85rem; white-space: nowrap;
+}
+.turn-chip.yours { border-color: var(--accent); color: var(--accent-text); box-shadow: 0 0 14px -4px var(--glow); }
+
+/* Eval bar: a smooth gradient fill. */
+.evalfill { background: linear-gradient(to top, var(--accent), color-mix(in srgb, var(--accent) 70%, var(--cyan))); }
+
+/* --- replay: the viewing line with its step buttons ------------------------------- */
+.viewing { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.viewing-ctl { display: flex; gap: 4px; align-items: center; }
+.viewing .step { min-width: 40px; min-height: 36px; padding: 2px 8px; font-size: 1.25rem; line-height: 1; color: var(--ink); }
+.viewing .live-btn { color: var(--cyan); border-color: var(--cyan); min-height: 36px; }
+
+/* --- win% graph --------------------------------------------------------------------- */
+/* A sideways drag scrubs the graph; an up or down swipe still scrolls the page. */
+.wingraph svg { touch-action: pan-y; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+.wingraph .hit { cursor: crosshair; }
+.wingraph .hit:focus-visible { fill: color-mix(in srgb, var(--cyan) 10%, transparent); }
+.wingraph .dot { transition: r 120ms ease-out; }
+.wingraph .dot.on { stroke: var(--cyan); stroke-width: 2.5; }
+.wg-tip { translate: none; left: 0; max-width: 100%; white-space: normal; }
+
+/* --- move list ---------------------------------------------------------------------- */
+.movelist { position: relative; scroll-behavior: smooth; }
+.mv { border-radius: 4px; min-height: 30px; }
+.mv.on { background: color-mix(in srgb, var(--cyan) 12%, transparent); }
+
+/* --- backgammon --------------------------------------------------------------------- */
+.bg-wrap { max-width: 640px; min-width: 0; margin: 0 auto; }
+.bg-board {
+  -webkit-tap-highlight-color: transparent;
+  user-select: none; -webkit-user-select: none;
+  filter: drop-shadow(0 18px 22px rgba(0, 0, 0, 0.3));
+}
+.bg-board.live { cursor: pointer; touch-action: manipulation; }
+.bg-board .tri, .bg-board .bg-bar, .bg-board .bg-tray { cursor: inherit; }
+.bg-board .tri { transition: fill 160ms ease-out; }
+.bg-board .tri.sel { fill: color-mix(in srgb, var(--accent) 70%, var(--bg-felt)); }
+.bg-board .tri.tgt { fill: color-mix(in srgb, var(--accent) 45%, var(--bg-felt)); animation: ub-target 1.3s ease-in-out infinite; }
+@keyframes ub-target { 50% { fill-opacity: 0.7; } }
+.bg-board .movable .checker.me { stroke: var(--accent); }
+.bg-board .checker.picked { stroke: var(--accent); stroke-width: 4; filter: drop-shadow(0 0 6px var(--accent)); }
+.bg-board .target.ghost-checker {
+  fill: color-mix(in srgb, var(--accent) 35%, transparent);
+  stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 5 4;
+}
+.bg-board .bg-tray.can-off { stroke: var(--accent); }
+.bg-board .checker, .bg-board .target, .bg-board text { pointer-events: none; }
+
+/* --- phones and touch --------------------------------------------------------------- */
+@media (pointer: coarse) {
+  .bg-undo, .chess-stage button.quiet { min-height: 44px; }
+  .mv { min-height: 40px; padding: 4px 10px; }
+}
+
+@media (max-width: 700px) {
+  .chess-stage .board-row { gap: 6px; }
+  .chess-stage .row.spread { gap: 6px; }
+  .evalbar { width: 12px; flex: 0 0 12px; border-radius: 4px; }
+  .evallabel { display: none; }
+  /* The board draws at about 0.7 scale here, so its labels need bigger units. */
+  .board .coord { font-size: 15px; }
+  .tray { min-height: 22px; }
+  .tray-piece { font-size: 20px; }
+  .bg-board .pt-num { font-size: 16px; }
+  .bg-board .checker-n { font-size: 17px; }
+  .bg-board .tray-n { font-size: 15px; }
+  .bg-board .shot-label { font-size: 14px; }
+
+  /* The move list becomes one sideways strip. */
+  .movelist {
+    display: flex; flex-wrap: nowrap; gap: 4px; max-height: none;
+    overflow-x: auto; overflow-y: hidden; padding-bottom: 4px;
+    scrollbar-width: thin; -webkit-overflow-scrolling: touch;
+  }
+  .movelist li { display: flex; flex: none; gap: 2px; align-items: center; }
+  .movelist li .muted { padding-left: 6px; }
+  .wingraph .row.spread { flex-wrap: wrap; gap: 2px 8px; }
+  .wg-tip { font-size: 0.82rem; padding: 6px 10px; min-width: 0; }
+}
