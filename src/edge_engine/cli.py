@@ -135,7 +135,12 @@ def _cmd_stats(args: argparse.Namespace) -> int:
 def _cmd_serve(args: argparse.Namespace) -> int:
     from .web.server import serve  # imported here so the other commands never load it
 
-    return serve(port=args.port, db=None if args.no_log else args.db, open_browser=not args.no_open)
+    return serve(
+        port=args.port,
+        db=None if args.no_log else args.db,
+        open_browser=not args.no_open,
+        extra_hosts=args.allow_host,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -194,6 +199,14 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--db", default=DEFAULT_DB, help=f"history file (default {DEFAULT_DB})")
     serve.add_argument("--no-log", action="store_true", help="do not save answers")
     serve.add_argument("--no-open", action="store_true", help="do not open a browser")
+    serve.add_argument(
+        "--allow-host",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="also accept this exact Host name, for a proxy on this machine such as "
+        "tailscale serve (repeatable; the server still listens on 127.0.0.1 only)",
+    )
     serve.set_defaults(func=_cmd_serve)
     return p
 

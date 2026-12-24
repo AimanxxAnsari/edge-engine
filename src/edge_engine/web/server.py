@@ -13,10 +13,11 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import secrets
 import webbrowser
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from importlib import resources
@@ -51,12 +52,20 @@ WEB_GAMES: tuple[str, ...] = (
 MAX_SESSIONS = 20
 MAX_BODY = 64 * 1024
 MAX_SECONDS = 24 * 3600.0
-ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
+ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
+# A bare DNS name: letters, digits and hyphens in dot-separated labels. No port, scheme,
+# path or wildcard, so `--allow-host` can only ever add one exact name.
+_HOSTNAME = re.compile(
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
+)
 
 _TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".woff2": "font/woff2",  # IBM Plex, shipped with the app (SIL Open Font License)
+    ".webmanifest": "application/manifest+json",  # add to home screen
+    ".png": "image/png",  # app icons
+    ".svg": "image/svg+xml",
 }
 
 
@@ -243,7 +252,26 @@ def _seconds(body: Mapping[str, Any]) -> float:
     return seconds
 
 
-def make_handler(pool: SessionPool) -> type[BaseHTTPRequestHandler]:
+def allowed_hosts(extra: Iterable[str] = ()) -> frozenset[str]:
+    """The Host names the server answers to: localhost plus any exact names given.
+
+    Used by `--allow-host` so a proxy on the same machine (`tailscale serve`) can pass
+    its own name through. Raises ValueError for anything that is not a bare hostname.
+    """
+    names = set(ALLOWED_HOSTS)
+    for raw in extra:
+        name = raw.strip().lower().rstrip(".")
+        if len(name) > 253 or not _HOSTNAME.fullmatch(name):
+            raise ValueError(
+                f"--allow-host takes a bare hostname such as box.tailnet.ts.net, not {raw!r}"
+            )
+        names.add(name)
+    return frozenset(names)
+
+
+def make_handler(
+    pool: SessionPool, hosts: frozenset[str] = ALLOWED_HOSTS
+) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         server_version = "edge-engine"
 
@@ -268,9 +296,18 @@ def make_handler(pool: SessionPool) -> type[BaseHTTPRequestHandler]:
 
         def _check_host(self) -> None:
             # Blocks DNS rebinding: another site's page resolving its name to 127.0.0.1.
-            host = urlsplit("//" + (self.headers.get("Host") or "")).hostname
-            if host not in ALLOWED_HOSTS:
-                raise ApiError(HTTPStatus.FORBIDDEN, "requests must come from localhost")
+            raw = self.headers.get("Host") or ""
+            try:
+                host = urlsplit("//" + raw).hostname
+            except ValueError:  # a malformed Host, such as an unclosed [
+                host = None
+            if host not in hosts:
+                # Name the Host received, so a proxy's name is easy to pass to --allow-host.
+                raise ApiError(
+                    HTTPStatus.FORBIDDEN,
+                    f"requests must come from localhost (got Host {raw[:80]!r}); "
+                    "see edge-engine serve --allow-host",
+                )
 
         def _body(self) -> dict[str, Any]:
             # A JSON content type cannot be sent cross-site without a CORS preflight,
@@ -351,17 +388,34 @@ def make_handler(pool: SessionPool) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def make_server(pool: SessionPool, port: int = DEFAULT_PORT) -> HTTPServer:
-    """A server bound to 127.0.0.1. Port 0 picks a free port (used by the tests)."""
-    return HTTPServer((HOST, port), make_handler(pool))
+def make_server(
+    pool: SessionPool, port: int = DEFAULT_PORT, extra_hosts: Iterable[str] = ()
+) -> HTTPServer:
+    """A server bound to 127.0.0.1. Port 0 picks a free port (used by the tests).
+
+    `extra_hosts` are exact Host names to accept besides localhost; the bind address
+    never changes.
+    """
+    return HTTPServer((HOST, port), make_handler(pool, allowed_hosts(extra_hosts)))
 
 
-def serve(port: int = DEFAULT_PORT, db: str | Path | None = None, open_browser: bool = True) -> int:
+def serve(
+    port: int = DEFAULT_PORT,
+    db: str | Path | None = None,
+    open_browser: bool = True,
+    extra_hosts: Iterable[str] = (),
+) -> int:
     """Run until Ctrl-C. `db=None` means nothing is logged."""
+    extra = tuple(extra_hosts)
+    try:
+        hosts = allowed_hosts(extra)
+    except ValueError as e:
+        print(f"error: {e}")
+        return 2
     store = Store(db) if db is not None else None
     pool = SessionPool(store)
     try:
-        server = make_server(pool, port)
+        server = make_server(pool, port, extra)
     except OSError as e:
         print(f"error: cannot listen on {HOST}:{port} ({e.strerror})")
         if store is not None:
@@ -369,6 +423,9 @@ def serve(port: int = DEFAULT_PORT, db: str | Path | None = None, open_browser: 
         return 2
     url = f"http://{HOST}:{server.server_port}/"
     print(f"Edge Engine web app on {url}  (Ctrl-C to stop)")
+    if hosts != ALLOWED_HOSTS:
+        names = ", ".join(sorted(hosts - ALLOWED_HOSTS))
+        print(f"Also answering to Host: {names} (a proxy on this machine, such as tailscale serve)")
     if open_browser:
         webbrowser.open(url)
     try:

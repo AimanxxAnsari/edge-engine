@@ -2,11 +2,26 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Edge Engine</title>
-  <link rel="icon" href="data:,">
+  <meta name="description" content="Practise the maths behind good bets.">
+  <!-- Add to home screen (no service worker: the page loads React from unpkg anyway).
+       theme-boot.js retunes theme-color when the in-app toggle overrides the system. -->
+  <meta name="theme-color" content="#fbfcfd" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#19212c" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Edge Engine">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <script src="/static/theme-boot.js"></script>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/ui-boards.css">
+  <link rel="stylesheet" href="/static/ui-tables.css">
+  <link rel="stylesheet" href="/static/ui-numbers.css">
   <!-- Pinned versions with integrity hashes (D-045). No build step. -->
   <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"
           integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"
