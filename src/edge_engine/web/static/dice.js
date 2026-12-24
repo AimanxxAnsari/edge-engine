@@ -54,16 +54,17 @@ function Insights({ turns }) {
     <div class="panel insights">
       <h2>How it went</h2>
       <p class="verdict">${verdict}</p>
-      <table class="mm-table">
+      <div class="kc-scroll"><table class="mm-table">
         <thead><tr><th>Question</th><th>Right</th><th>Average time</th></tr></thead>
         <tbody>${rows.map((r) => html`<tr key=${r.cat} class=${r === worst && r.acc < 1 ? "weak" : ""}>
           <td>${name(r.cat)}</td><td>${r.right} of ${r.n}</td><td>${s1(r.avg)}</td></tr>`)}</tbody>
-      </table>
+      </table></div>
     </div>
     ${right.length > 0 && html`<div class="panel">
       <h2>Your right answers, fastest first</h2>
-      <ol class="ranked">${right.map((t, i) => html`<li key=${t._stamp || i}>
-        <span class="rank-n">${i + 1}</span><span>${t.prompt}</span><strong>${t.answer}</strong><span class="muted">${s1(t.seconds)}</span></li>`)}</ol>
+      <ol class="ranked">${right.map((t, i) => html`<${motion.li} key=${t._stamp || i}
+        initial=${{ opacity: 0, x: -12 }} animate=${{ opacity: 1, x: 0 }} transition=${{ duration: 0.22, delay: Math.min(i, 10) * 0.04 }}>
+        <span class="rank-n">${i + 1}</span><span class="ranked-q">${t.prompt}</span><strong>${t.answer}</strong><span class="muted">${s1(t.seconds)}</span></${motion.li}>`)}</ol>
     </div>`}
     ${wrong.length > 0 && html`<div class="panel">
       <h2>What you missed (${wrong.length})</h2>

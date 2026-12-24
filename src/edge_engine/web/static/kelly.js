@@ -4,7 +4,7 @@
 // fraction is known (classic mode) or with training wheels (D-061).
 import { html, useState } from "./core.js";
 import { LineChart } from "./charts.js";
-import { motion } from "./fx.js";
+import { motion, Ticker } from "./fx.js";
 
 const pct = (f, d = 0) => `${(100 * f).toFixed(d)}%`;
 
@@ -47,11 +47,12 @@ const SHORT = { "oracle Kelly (knows p)": "oracle", "Bayes half-Kelly": "Bayes h
 function Race({ paths, label }) {
   const series = Object.entries(paths).map(([name, path]) => ({
     name: `${SHORT[name] || name} ${money(path[path.length - 1])}`,
+    tipName: SHORT[name] || name,
     cls: CLASSES[name] || "s4",
     pts: path.map((w, i) => [i, w]),
   }));
   return html`<${LineChart} label=${label} xLabel="flip" yLabel="bankroll (log scale)" logY=${true}
-    xWhole=${true} yFmt=${axisMoney} series=${series} />`;
+    xWhole=${true} yFmt=${axisMoney} tipY=${money} tipX=${(f) => (f === 0 ? "start" : `after flip ${f}`)} series=${series} />`;
 }
 
 // --- the bet ----------------------------------------------------------------------------
@@ -72,7 +73,7 @@ function GrowthCurve({ curve, side, fraction }) {
   if (curve.zero_growth > 0 && curve.zero_growth <= top) vlines.push({ x: curve.zero_growth, label: "g = 0" });
   return html`<div>
     <${LineChart} label="growth rate per flip against the fraction bet" xLabel=${`fraction of bankroll on ${curve.side}`}
-      yLabel="growth per flip" vlines=${vlines}
+      yLabel="growth per flip" vlines=${vlines} tipX=${(f) => `bet ${pct(f)}`} tipY=${growth}
       series=${[{ name: "g(f)", cls: "s1", pts: curve.points }]}
       markers=${mine === null ? [] : [{ x: fraction, y: mine, label: "you", title: `${pct(fraction)}: ${growth(mine)} per flip` }]} />
     <p class="muted">${side !== curve.side
@@ -82,29 +83,49 @@ function GrowthCurve({ curve, side, fraction }) {
   </div>`;
 }
 
+const PRESETS = [0.05, 0.1, 0.2, 0.3, 0.5, 1];
+const clamp01 = (f) => Math.max(0, Math.min(1, Math.round(f * 100) / 100));
+
 function BetSlip({ v, onMove }) {
   const [side, setSide] = useState(v.curve ? v.curve.side : "heads");
   const [fraction, setFraction] = useState(0.1);
   const stake = Math.round(fraction * v.wealth * 100) / 100;
   const text = `${side === "heads" ? "" : "-"}${stake}`;
-  return html`<div class="panel">
-    <h2>Your bet</h2>
-    <div class="row" role="group" aria-label="side">
-      ${["heads", "tails"].map((s) => html`<button key=${s} class=${side === s ? "primary" : ""}
-        aria-pressed=${side === s} onClick=${() => setSide(s)}>${s}</button>`)}
+  const nudge = (d) => setFraction((f) => clamp01(f + d));
+  // The Kelly tick on the track only appears once the curve (and so the answer) is known.
+  const kellyAt = v.curve && side === v.curve.side ? v.curve.kelly : null;
+  return html`<div class="panel kc-slip">
+    <div class="row spread kc-slip-head">
+      <h2>Your bet</h2>
+      <div class="kc-side" role="group" aria-label="side">
+        ${["heads", "tails"].map((s) => html`<button key=${s} type="button" class=${side === s ? "on" : ""}
+          aria-pressed=${side === s} onClick=${() => setSide(s)}>${s}</button>`)}
+      </div>
     </div>
-    <label class="kc-slider">Fraction of your ${money(v.wealth)} bankroll
-      <input type="range" min="0" max="1" step="0.01" value=${fraction}
-        onInput=${(e) => setFraction(parseFloat(e.target.value))} /></label>
-    <p><strong>${pct(fraction)}</strong> = <strong>${money(stake)}</strong> on ${side}</p>
-    <div class="row">
-      ${[0.05, 0.1, 0.2, 0.3, 0.5, 1].map((f) => html`<button key=${f} onClick=${() => setFraction(f)}>
-        ${f === 1 ? "all" : pct(f)}</button>`)}
+    <div class="kc-amount" aria-live="polite">
+      <${motion.strong} key=${Math.round(fraction * 100)} initial=${{ scale: 1.08 }} animate=${{ scale: 1 }}
+        transition=${{ type: "spring", stiffness: 600, damping: 30 }}>${pct(fraction)}</${motion.strong}>
+      <span><strong>${money(stake)}</strong> on ${side}<br /><span class="muted">of your ${money(v.wealth)} bankroll</span></span>
+    </div>
+    <div class="kc-dial">
+      <button type="button" class="kc-step" aria-label="one percent less" onClick=${() => nudge(-0.01)}>-</button>
+      <div class="kc-track">
+        <input type="range" class="ee-range" min="0" max="1" step="0.01" value=${fraction}
+          aria-label="fraction of bankroll to bet" aria-valuetext=${`${pct(fraction)}, ${money(stake)}`}
+          style=${{ "--f": `${100 * fraction}%` }}
+          onInput=${(e) => setFraction(parseFloat(e.target.value))} />
+        ${kellyAt !== null && kellyAt <= 1 && html`<span class="kc-kelly" style=${{ "--k": kellyAt }}>Kelly</span>`}
+      </div>
+      <button type="button" class="kc-step" aria-label="one percent more" onClick=${() => nudge(0.01)}>+</button>
+    </div>
+    <div class="kc-chips">
+      ${PRESETS.map((f) => html`<button key=${f} type="button" class=${Math.abs(fraction - f) < 1e-9 ? "on" : ""}
+        onClick=${() => setFraction(f)}>${f === 1 ? "all" : pct(f)}</button>`)}
     </div>
     ${v.curve && html`<${GrowthCurve} curve=${v.curve} side=${side} fraction=${fraction} />`}
-    <div class="row">
+    <div class="row kc-go">
       <button class="primary" onClick=${() => onMove(text)}>Bet ${money(stake)} on ${side}</button>
-      <span class="muted">or type a bet below: 5, -5 or 20%</span>
+      <span class="muted">or type a bet: 5, -5 or 20%</span>
     </div>
   </div>`;
 }
@@ -119,7 +140,7 @@ function Fan({ fan, start, flips }) {
       from ${money(start)} (the cap is ignored here). The dark band holds the middle half of the runs,
       the light band 90%. Simulated with a seed fixed by your game, so it is the same every time.</p>
     <${LineChart} label="spread of simulated bankrolls over the game" xLabel="flip" yLabel="bankroll (log scale)"
-      logY=${true} xWhole=${true} yFmt=${axisMoney}
+      logY=${true} xWhole=${true} yFmt=${axisMoney} tipY=${money} tipX=${(f) => `after flip ${f}`}
       bands=${[{ cls: "light", lo: at(0), hi: at(4), title: "5% to 95% of runs" },
         { cls: "dark", lo: at(1), hi: at(3), title: "25% to 75% of runs" }]}
       series=${[{ name: "your median", cls: "s1", pts: at(2) },
@@ -150,6 +171,7 @@ function Posterior({ post }) {
     <p class="muted">The coin's bias was drawn from Beta(${post.prior[0]}, ${post.prior[1]}). Each curve is
       your belief after that many flips; the dashed line is the true p = ${post.true_p.toFixed(3)}.</p>
     <${LineChart} label="posterior of the chance of heads" xLabel="chance of heads" yLabel="density"
+      tipX=${(p) => `p = ${p.toFixed(2)}`}
       vlines=${[{ x: post.true_p, label: "true p" }]}
       series=${curves.map((c, i) => ({ name: c.flips === 0 ? "prior" : `${c.flips} flips`,
         cls: cls[i + cls.length - curves.length], pts: c.density }))} />
@@ -184,7 +206,7 @@ function KellyVisual({ view, onMove }) {
           ${v.cap !== null ? ` · cap ${money(v.cap)}` : ""}</span>
       </div>
       <div class="kc-top">
-        <div class="kc-bank"><span class="muted">Bankroll</span><strong>${money(v.wealth)}</strong>
+        <div class="kc-bank"><span class="muted">Bankroll</span><${Ticker} value=${v.wealth} format=${money} />
           <span class="muted">started with ${money(v.start)}</span></div>
         <div class="kc-coins" aria-label="recent flips">
           ${v.outcomes.length === 0 ? html`<${Coin} heads=${null} />`
@@ -207,6 +229,8 @@ function KellyVisual({ view, onMove }) {
 // What the shell needs to know about this game (see GAMES in app.js).
 export default {
   Visual: KellyVisual,
+  // Fold the phone sheet only when the picture has its own control for this question.
+  foldSheet: (view) => !!view.question && view.question.category === "kelly-bet",
   screen: false,
   // The page draws everything the terminal summary prints, including its text fan chart.
   summaryText: false,

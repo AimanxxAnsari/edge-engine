@@ -3,7 +3,7 @@
 // working one click away (D-065). Untimed practice uses the shared question card.
 import { html, useState, useEffect, useRef, api } from "./core.js";
 import { useFeedback, motion, AnimatePresence } from "./fx.js";
-import { H, W, PAD, scale, ticks, Axes } from "./charts.js";
+import { H, PAD, scale, ticks, Axes, useChartWidth, usePick, Tip } from "./charts.js";
 
 const pct = (x) => `${Math.round(100 * x)}%`;
 const secs = (x) => `${x.toFixed(1)} s`;
@@ -91,11 +91,14 @@ function ComboMeter({ revealed }) {
     run += 1;
   }
   const lit = Math.min(run, 10);
-  return html`<div class=${"combo-meter" + (run >= 10 ? " full" : "")} aria-label=${`${run} right in a row`}>
+  const hot = run >= 5;
+  return html`<${motion.div} key=${run >= 10 ? "full" : hot ? "hot" : "cold"} class=${"combo-meter" + (run >= 10 ? " full" : hot ? " hot" : "")}
+    aria-label=${`${run} right in a row`} initial=${run === 5 || run === 10 ? { scale: 1.25 } : false} animate=${{ scale: 1 }}
+    transition=${{ type: "spring", stiffness: 420, damping: 14 }}>
     ${Array.from({ length: 10 }, (_, i) => html`<${motion.span} key=${i} class=${i < lit ? "on" : ""}
       animate=${i === lit - 1 ? { scaleY: [1, 1.8, 1] } : { scaleY: 1 }} transition=${{ duration: 0.3 }} />`)}
     <strong>${run > 1 ? `x${run}` : ""}</strong>
-  </div>`;
+  </${motion.div}>`;
 }
 
 function FastQuestion({ view, revealed, onAnswer }) {
@@ -145,7 +148,8 @@ function FastQuestion({ view, revealed, onAnswer }) {
       <form class="mt-form" onSubmit=${(e) => { e.preventDefault(); if (text.trim()) send(text); }}>
         <${motion.label} key=${q.id} class="mt-prompt" for="mt-input" initial=${{ scale: 1.5, opacity: 0, y: -12 }}
           animate=${{ scale: 1, opacity: 1, y: 0 }} transition=${{ type: "spring", stiffness: 520, damping: 24 }}>${q.prompt}</${motion.label}>
-        <input id="mt-input" ref=${input} type="text" inputmode="decimal" autocomplete="off" autoFocus
+        <input id="mt-input" ref=${input} type="text" inputmode="decimal" enterkeyhint="go" autocomplete="off"
+          autocapitalize="off" autocorrect="off" spellcheck=${false} autoFocus
           value=${text} onInput=${(e) => { setText(e.target.value); probe(e.target.value); }}
           onKeyDown=${(e) => { if (e.key === "Escape") { e.preventDefault(); send("skip"); } }} />
         <div class="row"><button type="button" class="quiet" onClick=${() => send("skip")}>Skip <kbd>Esc</kbd></button>
@@ -188,11 +192,14 @@ function Scorecard({ cards }) {
 // are filled dots, wrong ones crosses, skips hollow rings, so the result never rests on
 // colour alone.
 function Timeline({ items }) {
+  const [box, W] = useChartWidth();
   const n = items.length;
   const top = Math.max(...items.map((a) => Math.max(a.seconds, a.target)));
   const x = scale(0.5, n + 0.5, PAD.l, W - 24);
   const y = scale(0, top * 1.08, H - PAD.b, PAD.t);
   const xt = ticks(1, Math.max(n, 2), W < 500 ? 4 : 8, true).filter((t) => t >= 1 && t <= n);
+  const [pick, pickers] = usePick(items.map((_, i) => x(i + 1)), W);
+  const sel = pick === null ? null : items[pick];
   const mark = (a, i) => {
     const cx = x(i + 1);
     const cy = y(a.seconds);
@@ -210,12 +217,18 @@ function Timeline({ items }) {
       <span><svg width="14" height="14"><circle class="mt-mark skipped" cx="7" cy="7" r="5" /></svg> skipped</span>
       <span><svg width="18" height="14"><line class="mt-target" x1="2" x2="16" y1="7" y2="7" /></svg> target time</span>
     </div>
-    <svg class="mm-chart" viewBox=${`0 0 ${W} ${H}`} role="img" aria-label="time taken for every answer">
-      <${Axes} x=${x} y=${y} xt=${xt} yt=${ticks(0, top * 1.08, 5)} xLabel="answer" yLabel="seconds" r=${24} />
+    <div class="ch-box" ref=${box}><svg class="mm-chart ch-live" viewBox=${`0 0 ${W} ${H}`} role="img"
+      aria-label="time taken for every answer" ...${pickers}>
+      <${Axes} x=${x} y=${y} xt=${xt} yt=${ticks(0, top * 1.08, 5)} xLabel="answer" yLabel="seconds" w=${W} r=${24} />
       ${items.map((a, i) => html`<line key=${"t" + i} class="mt-target" x1=${x(i + 1) - 6} x2=${x(i + 1) + 6}
         y1=${y(a.target)} y2=${y(a.target)} />`)}
       ${items.map((a, i) => html`<g key=${i}>${mark(a, i)}</g>`)}
-    </svg>
+      ${sel && html`<g pointer-events="none"><line class="ch-cursor" x1=${x(pick + 1)} x2=${x(pick + 1)} y1=${PAD.t} y2=${H - PAD.b} />
+        <${Tip} x=${x(pick + 1)} y=${y(sel.seconds)} w=${W} lines=${[
+          { text: `#${pick + 1} ${sel.category}`, cls: "head" },
+          { text: `${sel.result}, ${secs(sel.seconds)}` },
+          { text: `target ${sel.target} s` }]} /></g>`}
+    </svg><p class="ch-hint">Tap or slide on the chart to read it.</p></div>
   </div>`;
 }
 
