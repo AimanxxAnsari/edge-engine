@@ -32,9 +32,9 @@
   position: absolute;
   inset: 3% 4% 0;
   border-radius: 8%/6%;
-  box-shadow: 0 4px 10px -2px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
-.card-wrap.small::before { box-shadow: 0 2px 5px -1px rgba(0, 0, 0, 0.3); }
+.card-wrap.small::before { box-shadow: 0 1px 1px rgba(0, 0, 0, 0.2); }
 .card-plate { position: absolute; inset: 0; transform-style: preserve-3d; }
 .card-plate > .card {
   position: absolute;
@@ -75,13 +75,7 @@
 
 /* --- the felt ------------------------------------------------------------------------- */
 
-.panel.tbl-felt {
-  background:
-    radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--felt) 72%, white) 0%, transparent 60%),
-    radial-gradient(140% 120% at 50% 110%, color-mix(in srgb, var(--felt) 70%, black) 0%, transparent 55%),
-    var(--felt);
-  box-shadow: 0 0 0 1px var(--edge), inset 0 0 70px rgba(0, 0, 0, 0.28), 0 30px 80px -40px var(--glow);
-}
+.panel.tbl-felt { background: var(--felt); }
 /* style.css dims every span on the felt; these labels should read at full strength. */
 .tbl-felt span.bj-total, .tbl-felt span.tbl-net, .tbl-felt span.pk-name, .tbl-felt .chip-label { opacity: 1; }
 
@@ -104,8 +98,7 @@
 .tbl-log p {
   margin: 0;
   padding: 5px 10px;
-  border-left: 3px solid rgba(242, 169, 59, 0.75);
-  border-radius: 0 6px 6px 0;
+  border-radius: 4px;
   background: rgba(0, 0, 0, 0.2);
 }
 .tbl-log p:last-child { animation: tbl-in 260ms ease-out both; }
@@ -114,7 +107,7 @@
 /* the shoe */
 .shoe { position: static; display: flex; align-items: center; gap: 6px; width: auto; height: auto; }
 .shoe-box { position: relative; width: 40px; height: 34px; }
-.shoe .shoe-card { top: 0; box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.3); }
+.shoe .shoe-card { top: 0; }
 .shoe .shoe-left { position: static; font: 500 0.78rem/1 var(--font-figure); }
 
 /* --- blackjack ----------------------------------------------------------------------- */
@@ -122,16 +115,15 @@
 .bj-hand {
   margin: 6px 0;
   padding: 8px 10px;
-  border-radius: 10px;
-  border: 2px solid transparent;
-  transition: border-color 200ms, background 200ms;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  transition: border-color 200ms, background-color 200ms;
 }
+/* The hand you are playing: a faint gold wash and one gold hairline, steady, no pulse. */
 .bj-hand.active {
-  border-color: #f2d36b;
-  background: rgba(242, 211, 107, 0.08);
-  animation: bj-glow 1.8s ease-in-out infinite;
+  border-color: rgba(242, 211, 107, 0.7);
+  background: rgba(242, 211, 107, 0.1);
 }
-@keyframes bj-glow { 50% { box-shadow: 0 0 0 4px rgba(242, 211, 107, 0.16); } }
 .bj-hand.small { padding: 4px 0; margin: 4px 0; }
 .bj-hand-row { display: flex; gap: 8px 16px; align-items: flex-end; flex-wrap: wrap; }
 .bj-label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }
@@ -146,8 +138,8 @@
 .bj-meta { font-size: 0.85rem; }
 .felt .bj-meta { opacity: 0.8; }
 /* In the side rail the hand sits on a plain panel, not the felt. */
-.bj-prev .bj-total { background: var(--raised); color: var(--ink); border: 1px solid var(--line); }
-.bj-prev .bj-total.bust { background: var(--bad); color: #fff; border-color: var(--bad); }
+.bj-prev .bj-total { background: var(--tint); color: var(--ink); }
+.bj-prev .bj-total.bust { background: var(--bad); color: #fff; }
 .bj-prev .bj-meta { color: var(--muted); }
 
 .bj-dealer { padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px dashed rgba(255, 255, 255, 0.18); }
@@ -179,9 +171,8 @@
 .pk-oval {
   gap: 14px;
   padding: 22px 18px;
-  border: 3px solid rgba(242, 169, 59, 0.35);
-  box-shadow: inset 0 0 0 6px rgba(0, 0, 0, 0.16), inset 0 12px 40px rgba(0, 0, 0, 0.25);
-  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.09), transparent 70%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.08);
 }
 .pk-seat { align-items: center; }
 .pk-name { font-size: 0.85rem; }
@@ -216,45 +207,26 @@
 .net-banner {
   top: 34%;
   padding: 12px 30px;
-  border-radius: 14px;
-  clip-path: none;
+  border-radius: 8px;
   font: 600 2.1rem/1 var(--font-head);
   letter-spacing: 0.01em;
-  overflow: visible;
 }
 .net-banner .net-text { position: relative; }
-.net-banner .net-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  border: 2px solid var(--accent);
-  animation: net-ring 900ms ease-out both;
-}
-.net-banner.down .net-ring { border-color: var(--bad); }
-.net-banner::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.55) 50%, transparent 65%) no-repeat;
-  background-size: 250% 100%;
-  animation: net-shine 900ms ease-out 120ms both;
-  pointer-events: none;
-}
-@keyframes net-ring { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.5, 1.9); } }
-@keyframes net-shine { from { background-position: 130% 0; } to { background-position: -30% 0; } }
+/* A flat plate: no ring burst and no shine sweep. */
+.net-banner .net-ring { display: none; }
 
 /* --- action buttons ------------------------------------------------------------------- */
 
-/* Only on these tables: other games keep the shell's buttons. */
+/* Only on these tables: other games keep the shell's buttons. Each action is a flat
+   tint of its own colour (the same colours as the strategy chart), with a small dot of
+   the strong colour before the word so it reads without relying on the fill alone. */
 body:has(.tbl-felt) .action-bar .row:has(> button[data-choice]) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
-  gap: 8px;
+  gap: 6px;
 }
 body:has(.tbl-felt) .action-bar button[data-choice] {
   --act: var(--muted);
-  --act-bg: var(--raised);
   min-height: 48px;
   padding: 10px 12px;
   display: flex;
@@ -265,38 +237,35 @@ body:has(.tbl-felt) .action-bar button[data-choice] {
   letter-spacing: 0.02em;
   text-transform: capitalize;
   color: var(--ink);
-  background: var(--act-bg);
-  border: 1px solid color-mix(in srgb, var(--act) 40%, var(--line));
-  border-bottom: 3px solid var(--act);
-  border-radius: 10px;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.06);
+  background: color-mix(in srgb, var(--act) 12%, transparent);
+  border: 0;
+  border-radius: 6px;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
-  transition: transform 90ms ease, box-shadow 140ms ease, filter 140ms ease;
+  transition: background-color 120ms ease;
 }
-body:has(.tbl-felt) .action-bar button[data-choice="hit"] { --act: var(--act-strong-hit); --act-bg: var(--act-hit); }
+body:has(.tbl-felt) .action-bar button[data-choice]::before {
+  content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--act);
+}
+body:has(.tbl-felt) .action-bar button[data-choice="hit"] { --act: var(--act-strong-hit); }
 body:has(.tbl-felt) .action-bar button[data-choice="stand"],
 body:has(.tbl-felt) .action-bar button[data-choice="check"],
-body:has(.tbl-felt) .action-bar button[data-choice="call"] { --act: var(--act-strong-stand); --act-bg: var(--act-stand); }
+body:has(.tbl-felt) .action-bar button[data-choice="call"] { --act: var(--act-strong-stand); }
 body:has(.tbl-felt) .action-bar button[data-choice="double"],
 body:has(.tbl-felt) .action-bar button[data-choice="bet"],
-body:has(.tbl-felt) .action-bar button[data-choice="raise"] { --act: var(--act-strong-double); --act-bg: var(--act-double); }
-body:has(.tbl-felt) .action-bar button[data-choice="split"] { --act: var(--act-strong-split); --act-bg: var(--act-split); }
+body:has(.tbl-felt) .action-bar button[data-choice="raise"] { --act: var(--act-strong-double); }
+body:has(.tbl-felt) .action-bar button[data-choice="split"] { --act: var(--act-strong-split); }
 body:has(.tbl-felt) .action-bar button[data-choice="surrender"],
-body:has(.tbl-felt) .action-bar button[data-choice="fold"] { --act: var(--act-strong-surrender); --act-bg: var(--act-surrender); }
+body:has(.tbl-felt) .action-bar button[data-choice="fold"] { --act: var(--act-strong-surrender); }
 body:has(.tbl-felt) .action-bar button[data-choice]:active:not(:disabled) {
-  transform: translateY(2px) scale(0.98);
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.18);
-  filter: brightness(0.94);
+  background: color-mix(in srgb, var(--act) 30%, transparent);
 }
 body:has(.tbl-felt) .action-bar button[data-choice]:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
 body:has(.tbl-felt) .action-bar button[data-choice] kbd { font-size: 0.72rem; text-transform: none; opacity: 0.8; }
 @media (hover: hover) {
   body:has(.tbl-felt) .action-bar button[data-choice]:hover:not(:disabled) {
-    transform: translateY(-1px);
-    border-color: var(--act);
-    box-shadow: 0 6px 16px -8px var(--act);
+    background: color-mix(in srgb, var(--act) 22%, transparent);
   }
 }
 /* No keyboard on a touch screen, so no key hints. */
@@ -342,7 +311,9 @@ body:has(.tbl-felt) .action-bar button[data-choice] kbd { font-size: 0.72rem; te
   .net-banner { font-size: 1.6rem; padding: 10px 22px; }
   .bj-chart thead th:first-child { width: 2rem; }
   body:has(.tbl-felt) .action-bar .row:has(> button[data-choice]) { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
-  body:has(.tbl-felt) .action-bar button[data-choice] { min-height: 52px; font-size: 1.08rem; }
+  body:has(.tbl-felt) .action-bar button[data-choice] { min-height: 52px; font-size: 1.08rem; padding: 10px 6px; }
+  /* No room for the dot beside "Surrender" at this width; the tint still tells them apart. */
+  body:has(.tbl-felt) .action-bar button[data-choice]::before { display: none; }
 }
 @media (max-width: 380px) {
   :root { --card-w: 54px; }
@@ -352,13 +323,13 @@ body:has(.tbl-felt) .action-bar button[data-choice] kbd { font-size: 0.72rem; te
 /* --- motion off ------------------------------------------------------------------------- */
 
 /* style.css also stops every animation; these guards keep this file safe on its own. */
-[data-motion="off"] .tbl-felt *, [data-motion="off"] .net-banner *, [data-motion="off"] .net-banner::before,
+[data-motion="off"] .tbl-felt *, [data-motion="off"] .net-banner *,
 [data-motion="off"] .bj-chart td, [data-motion="off"] .action-bar button {
   animation: none !important;
   transition: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  .tbl-felt *, .net-banner *, .net-banner::before, .bj-chart td, .action-bar button {
+  .tbl-felt *, .net-banner *, .bj-chart td, .action-bar button {
     animation: none !important;
     transition: none !important;
   }

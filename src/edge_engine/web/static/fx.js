@@ -83,6 +83,35 @@ function change(patch) {
 export const motionAllowed = () => settings.motion && !systemCalm();
 export const isDark = () => (settings.theme === "system" ? systemDark() : settings.theme === "dark");
 
+// Switch theme with the new one growing as a circle out of the button that was pressed.
+// The centre comes from the button's box, not the click point, so a keyboard press (which
+// reports 0, 0) still starts at the button. Browsers without view transitions, and anyone
+// with motion off, get an instant switch. The circle is a Web Animation on the transition's
+// pseudo element, so the page's style-src 'self' policy is never asked for an inline style.
+function switchTheme(e) {
+  const next = { theme: isDark() ? "light" : "dark" };
+  const el = e && e.currentTarget;
+  if (!el || !el.getBoundingClientRect || !document.startViewTransition || !motionAllowed()) {
+    change(next);
+    return;
+  }
+  const r = el.getBoundingClientRect();
+  const x = r.left + r.width / 2;
+  const y = r.top + r.height / 2;
+  const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  // flushSync lets React swap the sun and moon icons inside the new snapshot too.
+  const flush = window.ReactDOM && ReactDOM.flushSync ? ReactDOM.flushSync : (fn) => fn();
+  const t = document.startViewTransition(() => flush(() => change(next)));
+  t.ready
+    .then(() => {
+      document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+        { duration: 480, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", pseudoElement: "::view-transition-new(root)" },
+      );
+    })
+    .catch(() => { /* skipped (another switch began): the theme has still changed */ });
+}
+
 export function useSettings() {
   const [s, setS] = useState({ ...settings });
   useEffect(() => {
@@ -92,7 +121,7 @@ export function useSettings() {
   return {
     ...s,
     dark: s.theme === "system" ? systemDark() : s.theme === "dark",
-    toggleTheme: () => change({ theme: isDark() ? "light" : "dark" }),
+    toggleTheme: switchTheme,
     toggleSound: () => {
       change({ sound: !settings.sound });
       if (settings.sound) play("right"); // a sample, and it unlocks audio on this click
@@ -247,29 +276,3 @@ export function rankOf(points, answers) {
   return { ...RANKS.find((r) => share >= r.min - 1e-9), share };
 }
 
-// --- tiles that lean toward the pointer ---------------------------------------------------------
-
-const fine = () => window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches;
-
-// Pointer handlers that tilt an element a few degrees toward the cursor and move a soft
-// highlight with it, through CSS variables (--rx, --ry, --mx, --my) so the transform stays
-// in CSS. Only with a mouse or trackpad and only when motion is on; touch gets the press.
-export function tiltHandlers(max = 5) {
-  return {
-    onPointerMove: (e) => {
-      if (e.pointerType !== "mouse" || !fine() || !motionAllowed()) return;
-      const el = e.currentTarget;
-      const r = el.getBoundingClientRect();
-      const x = (e.clientX - r.left) / r.width;
-      const y = (e.clientY - r.top) / r.height;
-      el.style.setProperty("--rx", `${((0.5 - y) * max).toFixed(2)}deg`);
-      el.style.setProperty("--ry", `${((x - 0.5) * max).toFixed(2)}deg`);
-      el.style.setProperty("--mx", `${(x * 100).toFixed(1)}%`);
-      el.style.setProperty("--my", `${(y * 100).toFixed(1)}%`);
-    },
-    onPointerLeave: (e) => {
-      const el = e.currentTarget;
-      for (const v of ["--rx", "--ry", "--mx", "--my"]) el.style.removeProperty(v);
-    },
-  };
-}
