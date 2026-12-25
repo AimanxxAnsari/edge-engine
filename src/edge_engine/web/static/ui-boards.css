@@ -4,26 +4,50 @@
 
 /* --- chess board ------------------------------------------------------------------- */
 
-/* The board shrinks with its row and never grows past what fits on screen in height,
-   leaving room for the trays and the header around it. */
-.chess-stage, .chess-stage .board-row { min-width: 0; }
-/* The eval bar sits right beside the board, the pair centred on the stage. */
-.chess-stage .board-row { gap: 10px; justify-content: center; }
-.arena.chess-stage .board-wrap { margin: 0; }
-.board-wrap {
-  flex: 1 1 auto;
-  min-width: 0;
-  width: 100%;
-  max-width: max(260px, min(560px, calc(100vh - 250px)));
-  max-width: max(260px, min(560px, calc(100svh - 250px)));
+/* Flat: no frame, fill or padding around the board, so it takes all the width it can.
+   On a wide screen it grows until the bars and the question card still fit under it in
+   the window's height. */
+.chess-stage { margin: 0 0 var(--sp-4); min-width: 0; }
+.chess-stage .board-row { display: flex; gap: var(--sp-2); align-items: stretch; justify-content: center; min-width: 0; }
+.chess-stage .board-wrap {
+  display: flex; flex-direction: column; gap: 2px;
+  flex: 1 1 auto; min-width: 0; width: 100%; margin: 0;
+  max-width: max(280px, min(800px, calc(100vh - 278px)));
+  max-width: max(280px, min(800px, calc(100svh - 278px)));
 }
 .board {
-  border-radius: 8px;
+  border-radius: 2px;
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 0 0 1px var(--edge);
+  box-shadow: none;
+  filter: none;
 }
+.arena .board { filter: none; }
+
+/* The bars above and below the board: a tray on the left, controls on the right. */
+.board-bar { display: flex; align-items: center; gap: var(--sp-1) var(--sp-2); min-height: 36px; min-width: 0; flex-wrap: wrap; }
+.board-bar.trays { min-height: 24px; justify-content: space-between; flex-wrap: nowrap; }
+.board-bar .tray { min-width: 0; min-height: 0; }
+.board-bar .tray + .tray { justify-content: flex-end; }
+.bar-end { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; flex: none; }
+.board-bar > :is(.clue-line, .board-note) { flex: 1 1 16rem; min-width: 0; margin: 0; }
+.bar-text { font-size: var(--fs-sm); }
+.board-bar button { padding: 6px 10px; }
+
+/* On a wide screen the question card comes straight after the board and the win% graph
+   goes below it, so the board and the card fit the window together. The stage's own box
+   steps aside (display: contents) so its parts can be ordered around the card. */
+@media (min-width: 701px) {
+  .centre:has(> .chess-stage) { display: flex; flex-direction: column; }
+  .centre > .chess-stage { display: contents; }
+  .centre > .chess-stage > * { order: 1; }
+  .centre:has(> .chess-stage) > .action-bar { order: 2; margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-4); }
+  .centre:has(> .chess-stage) > .action-bar .prompt { margin: var(--sp-1) 0; }
+  .centre:has(> .chess-stage) > .action-bar .card-extras { margin-top: 0; }
+  .centre > .chess-stage > :is(.wingraph, .graph-empty) { order: 3; }
+}
+
 /* Only a board you can move on takes over touch, so a replayed board still scrolls. */
 .board.live { touch-action: none; cursor: pointer; }
 .board.dragging { cursor: grabbing; }
@@ -63,7 +87,7 @@
 .board .drop-sq.legal { stroke: var(--accent); stroke-dasharray: none; }
 .board .drop-halo { fill: color-mix(in srgb, var(--muted) 22%, transparent); }
 .board .drop-halo.legal { fill: color-mix(in srgb, var(--accent) 30%, transparent); }
-.board .ghost { filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.45)); }
+.board .ghost { filter: none; }
 
 /* A pressed piece lifts a little, so a tap feels like it took. */
 .board .piece { transform-box: fill-box; transform-origin: center; transition: transform 120ms ease-out; }
@@ -73,15 +97,28 @@
 .promo { gap: 6px; flex-wrap: wrap; }
 .promo button { min-width: 44px; min-height: 40px; text-transform: uppercase; }
 
-/* Whose move it is, as a chip; amber when it is yours. */
-.turn-chip {
-  padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px;
-  color: var(--muted); font-size: 0.85rem; white-space: nowrap;
-}
-.turn-chip.yours { border-color: var(--accent); color: var(--accent-text); box-shadow: 0 0 14px -4px var(--glow); }
+/* Whose move it is, as plain text; amber when it is yours. */
+.turn-chip { padding: 2px 6px; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+.turn-chip.yours { color: var(--accent-text); font-weight: 600; }
 
-/* Eval bar: a smooth gradient fill. */
-.evalfill { background: linear-gradient(to top, var(--accent), color-mix(in srgb, var(--accent) 70%, var(--cyan))); }
+/* Eval bar: a flat strip with no frame. Upright beside the board; under it on a phone. */
+.chess-stage .evalbar { width: 16px; flex: 0 0 16px; border: 0; border-radius: 2px; background: var(--tint); margin: 26px 0 38px; }
+.chess-stage .evalbar.wide { width: auto; flex: none; height: 6px; margin: 0; }
+.chess-stage .evalfill { background: var(--accent); opacity: 0.9; }
+.chess-stage .evalbar.wide .evalfill { top: 0; right: auto; }
+.chess-stage .evalbar.wide .evallabel { display: none; }
+.chess-stage .evallabel { font-size: 0.62rem; }
+
+/* The paid hint: the piece to move gets a pulsing ring, then the move an amber arrow. */
+.board .clue-from { fill: color-mix(in srgb, var(--accent) 22%, transparent); stroke: var(--accent); stroke-width: 4; pointer-events: none; animation: ub-clue 1.4s ease-in-out infinite; }
+@keyframes ub-clue { 50% { stroke-opacity: 0.45; } }
+.board .clue-arrow { pointer-events: none; }
+.board .clue-arrow line { stroke: var(--accent); stroke-width: 10; stroke-linecap: round; opacity: 0.85; }
+.board .clue-arrow polygon { fill: var(--accent); opacity: 0.95; }
+.clue-btn .cost { margin-left: 4px; font-size: var(--fs-xs); color: var(--muted); font-weight: 400; }
+.clue-line, .board-note { font-size: var(--fs-sm); color: var(--muted); line-height: 1.35; }
+.clue-line strong { color: var(--accent-text); }
+.board-note.good { color: var(--good); }
 
 /* --- replay: the viewing line with its step buttons ------------------------------- */
 .viewing { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -104,11 +141,20 @@
 .mv.on { background: color-mix(in srgb, var(--cyan) 12%, transparent); }
 
 /* --- backgammon --------------------------------------------------------------------- */
-.bg-wrap { max-width: 640px; min-width: 0; margin: 0 auto; }
+/* Flat like chess: the board sits on the page with no frame or shadow. */
+.bg-stage { margin: 0 0 var(--sp-4); min-width: 0; }
+.bg-stage > .row h2 { margin: 0 0 var(--sp-1); }
+/* As wide as the stage allows while the question card still fits below it (the board is
+   about 1.21 times as wide as it is tall). */
+.bg-wrap {
+  min-width: 0; margin: 0 auto;
+  max-width: max(320px, min(760px, calc((100vh - 396px) * 1.21)));
+  max-width: max(320px, min(760px, calc((100svh - 396px) * 1.21)));
+}
 .bg-board {
   -webkit-tap-highlight-color: transparent;
   user-select: none; -webkit-user-select: none;
-  filter: drop-shadow(0 18px 22px rgba(0, 0, 0, 0.3));
+  filter: none;
 }
 .bg-board.live { cursor: pointer; touch-action: manipulation; }
 .bg-board .tri, .bg-board .bg-bar, .bg-board .bg-tray { cursor: inherit; }
@@ -117,7 +163,7 @@
 .bg-board .tri.tgt { fill: color-mix(in srgb, var(--accent) 45%, var(--bg-felt)); animation: ub-target 1.3s ease-in-out infinite; }
 @keyframes ub-target { 50% { fill-opacity: 0.7; } }
 .bg-board .movable .checker.me { stroke: var(--accent); }
-.bg-board .checker.picked { stroke: var(--accent); stroke-width: 4; filter: drop-shadow(0 0 6px var(--accent)); }
+.bg-board .checker.picked { stroke: var(--accent); stroke-width: 4; }
 .bg-board .target.ghost-checker {
   fill: color-mix(in srgb, var(--accent) 35%, transparent);
   stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 5 4;
@@ -132,10 +178,15 @@
 }
 
 @media (max-width: 700px) {
-  .chess-stage .board-row { gap: 6px; }
-  .chess-stage .row.spread { gap: 6px; }
-  .evalbar { width: 12px; flex: 0 0 12px; border-radius: 4px; }
-  .evallabel { display: none; }
+  /* The board runs edge to edge; the bars and notes keep the page's side margins. */
+  .chess-stage .board-row {
+    flex-direction: column; gap: 0;
+    margin: 0 calc(-1 * var(--gutter-r, 14px)) 0 calc(-1 * var(--gutter-l, 14px));
+  }
+  .chess-stage .board-wrap { max-width: none; }
+  .chess-stage .board { border-radius: 0; }
+  .chess-stage .board-bar { padding: 0 var(--gutter-r, 14px) 0 var(--gutter-l, 14px); }
+  .bg-stage .bg-wrap { margin: 0 calc(-1 * var(--gutter-r, 14px)) 0 calc(-1 * var(--gutter-l, 14px)); max-width: none; }
   /* The board draws at about 0.7 scale here, so its labels need bigger units. */
   .board .coord { font-size: 15px; }
   .tray { min-height: 22px; }

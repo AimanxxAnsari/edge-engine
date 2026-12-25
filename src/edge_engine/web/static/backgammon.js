@@ -263,7 +263,7 @@ function BackgammonVisual({ view, onMove }) {
   }
   const kindName = { shots: "Count the shots", bearoff: "Bear-off" }[v.kind];
   return html`
-    <div class="panel stage-panel">
+    <div class="bg-stage">
       <div class="row spread">
         <h2>${head}${kindName ? `: ${kindName}` : ""}</h2>
         <span class="muted">${v.mode === "play" ? `net ${v.net > 0 ? "+" : ""}${v.net} against the ${v.bot} bot` : "you are X (dark), moving to point 1"}</span>
