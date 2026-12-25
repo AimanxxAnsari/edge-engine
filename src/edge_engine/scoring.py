@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from .core import Kind, Question
@@ -80,6 +80,16 @@ class Score:
     error: float
     points: float  # 0..1
     correct: bool | None  # None where "correct" has no meaning (forecasts)
+
+
+def cap_points(score: Score, cap: float) -> Score:
+    """The same score with its points limited to `cap` (a paid hint). Error and
+    correctness are kept: a right move found with help is still right."""
+    if not (0.0 <= cap <= 1.0):
+        raise ValueError(f"cap must be in [0, 1], got {cap!r}")
+    if score.points <= cap:
+        return score
+    return replace(score, points=cap)
 
 
 def score_answer(question: Question, answer: Any, truth: Any, seconds: float) -> Score:

@@ -11,11 +11,12 @@ import market from "./market.js";
 import kelly from "./kelly.js";
 import mental from "./mental.js";
 import { Emblem, TEACHES, SHELVES, Wordmark } from "./catalogue.js";
-import { motion, AnimatePresence, MotionConfig, MOTION, useSettings, useFeedback, Ticker, play, celebrate, rankOf, RANKS, tiltHandlers, motionAllowed } from "./fx.js";
+import { motion, AnimatePresence, MotionConfig, MOTION, useSettings, useFeedback, Ticker, play, celebrate, rankOf, RANKS, motionAllowed } from "./fx.js";
 
 // A game without an entry has no web page yet (D-042). `screen`: also show the game's
 // terminal text (chess draws its own board instead). `boardAnswers`: decisions are made
-// by clicking the picture, with a text box as the fallback. `foldSheet`: on phones the
+// by clicking the picture, with a text box as the fallback. `noText`: no typed fallback
+// box (a function of the view, or true). `foldSheet`: on phones the
 // answer sheet starts folded because the picture has its own answer controls.
 const GAMES = { dice, chess, blackjack, backgammon, poker, market, kelly, mental };
 
@@ -70,7 +71,7 @@ function ChoiceButtons({ q, busy, onSubmit }) {
 // Typing helpers for every answer box: no autocorrect or capitals, and a Go key.
 const TYPING = { autoComplete: "off", autoCorrect: "off", autoCapitalize: "off", spellCheck: false, enterKeyHint: "go" };
 
-function AnswerInput({ q, value, setValue, onSubmit, busy, boardAnswers, touch }) {
+function AnswerInput({ q, value, setValue, onSubmit, busy, boardAnswers, touch, noText = false }) {
   const submit = (e) => { e.preventDefault(); onSubmit(value); };
   // On a phone the keyboard would cover the board the moment a question appears, so the
   // box waits for a tap there; with a real keyboard it takes focus straight away.
@@ -78,6 +79,8 @@ function AnswerInput({ q, value, setValue, onSubmit, busy, boardAnswers, touch }
   if (q.kind === "decision" && (!boardAnswers || q.choices.length <= 6)) {
     return html`<${ChoiceButtons} q=${q} busy=${busy} onSubmit=${onSubmit} />`;
   }
+  // Games that answer on the picture can drop the typed fallback (chess moves).
+  if (noText) return null;
   if (q.kind === "interval") {
     const [lo, hi] = value.split(" ");
     const set = (a, b) => setValue(`${a ?? ""} ${b ?? ""}`);
@@ -134,7 +137,7 @@ function SheetLast({ batch, onWhy }) {
   </button>`;
 }
 
-function QuestionCard({ view, cardKey, boardAnswers, foldSheet = false, pending, onAnswer, onCheck, onUndo, cls = "", phone = false, touch = false, last = null, onWhy = null }) {
+function QuestionCard({ view, cardKey, boardAnswers, foldSheet = false, noText = false, pending, onAnswer, onCheck, onUndo, cls = "", phone = false, touch = false, last = null, onWhy = null }) {
   const q = view.question;
   // Games with their own answer controls (market ladder, Kelly bet slip) start with the
   // phone sheet folded, so it does not cover those controls; the grip still opens it.
@@ -203,7 +206,7 @@ function QuestionCard({ view, cardKey, boardAnswers, foldSheet = false, pending,
             </div>
           </div>`
         : html`<${AnswerInput} q=${q} value=${value} setValue=${setValue} onSubmit=${submit}
-            busy=${busy} boardAnswers=${boardAnswers} touch=${touch} />`}
+            busy=${busy} boardAnswers=${boardAnswers} touch=${touch} noText=${noText} />`}
       ${busy && !check && html`<p class="muted">Thinking...</p>`}
       ${!check && (q.skippable || onUndo) && html`<div class="row card-extras">
         ${q.skippable && html`<button class="quiet" disabled=${busy} onClick=${() => send("skip")}>Skip</button>`}
@@ -322,8 +325,7 @@ function GameCard({ game, wheels, seed, onStart, index = 0 }) {
   return html`
     <${motion.div} class="tile" initial=${{ opacity: 0, y: 18 }} animate=${{ opacity: 1, y: 0 }}
       transition=${{ ...MOTION.springSoft, delay: MOTION.stagger * index }}>
-      <article class=${"panel game-card" + (open ? " open" : "")} ...${tiltHandlers()}>
-        <span class="glare" aria-hidden="true"></span>
+      <article class=${"panel game-card" + (open ? " open" : "")}>
         <${Emblem} name=${game.name} />
         <h3>${game.title}</h3>
         <p class="teaches">${TEACHES[game.name] || ""}</p>
@@ -423,10 +425,8 @@ function Featured({ game, wheels, seed, onStart }) {
   const n = seed.trim() === "" ? null : parseInt(seed, 10);
   return html`<${motion.div} class="tile featured-tile" initial=${{ opacity: 0, y: 14, scale: 0.985 }}
     animate=${{ opacity: 1, y: 0, scale: 1 }} transition=${MOTION.springSoft}>
-    <section class="featured panel" ...${tiltHandlers(3)}>
-      <span class="glare" aria-hidden="true"></span>
-      <${motion.div} class="featured-emblem" animate=${{ y: [0, -8, 0], rotate: [0, -3, 0] }}
-        transition=${{ duration: 5, repeat: Infinity, ease: "easeInOut" }}><${Emblem} name=${game.name} size=${120} /></${motion.div}>
+    <section class="featured panel">
+      <div class="featured-emblem"><${Emblem} name=${game.name} size=${120} /></div>
       <div class="featured-copy">
         <span class="badge">Today's pick</span>
         <h2>${game.title}</h2>
@@ -498,23 +498,6 @@ function Status({ view, batches, streak, best }) {
   </div>`;
 }
 
-// The arena's banner: the game's emblem drawn large, its name and what it trains.
-function Banner({ view }) {
-  const opts = Object.entries(view.visual && view.visual.mode ? { mode: view.visual.mode } : {});
-  return html`<${motion.header} class="arena-head" initial=${{ opacity: 0, y: -12 }} animate=${{ opacity: 1, y: 0 }}
-    transition=${{ duration: 0.35, ease: "easeOut" }}>
-    <div class="arena-emblem"><${Emblem} name=${view.game} size=${64} /></div>
-    <div>
-      <h1>${view.title}</h1>
-      <p>${TEACHES[view.game] || ""}</p>
-    </div>
-    <div class="arena-tags">
-      ${opts.map(([k, v]) => html`<span key=${k} class="badge">${v}</span>`)}
-      ${view.wheels && html`<span class="badge">training wheels</span>`}
-    </div>
-  </${motion.header}>`;
-}
-
 // On a phone the two rails become one panel with a segmented control above it. All the
 // rails stay rendered (CSS hides the others), so answer effects fire where they should.
 function RailTabs({ tabs, current, onPick }) {
@@ -567,7 +550,7 @@ function Play({ view, batches, revealedIds, streak, best, onAnswer, onCheck, onU
   </${Desk}>`;
   // Finished games and the timed sprint read top to bottom in one column.
   if (view.done || own) {
-    return html`${desk}<${Banner} view=${view} /><div class="play-grid single">
+    return html`${desk}<div class="play-grid single">
       ${view.done && html`<${Summary} result=${view.result} onBack=${onBack} onAgain=${onAgain}
         showText=${typeof game.summaryText === "function" ? game.summaryText(view) : game.summaryText !== false}
         showRank=${typeof game.rank === "function" ? game.rank(view) : true} />`}
@@ -578,12 +561,13 @@ function Play({ view, batches, revealedIds, streak, best, onAnswer, onCheck, onU
   }
   // The stage: the game and its question in the centre, status and the game's own
   // supporting panels on the left, the reveals on the right.
-  return html`${desk}<${Banner} view=${view} /><div class="stage" data-tab=${current}>
+  return html`${desk}<div class="stage" data-tab=${current}>
     <section class="centre" aria-label="game">
       ${visual}
       ${game.screen && view.screen && html`<p class="pre panel">${view.screen}</p>`}
       <${QuestionCard} key=${cardKey} cardKey=${cardKey} view=${view} cls="action-bar"
-        boardAnswers=${!!game.boardAnswers} foldSheet=${typeof game.foldSheet === "function" ? game.foldSheet(view) : !!game.foldSheet} pending=${pending}
+        boardAnswers=${!!game.boardAnswers} foldSheet=${typeof game.foldSheet === "function" ? game.foldSheet(view) : !!game.foldSheet}
+        noText=${typeof game.noText === "function" ? game.noText(view) : !!game.noText} pending=${pending}
         phone=${phone} touch=${touch}
         last=${batches.length ? batches[0] : null} onWhy=${toAnswers}
         onAnswer=${onAnswer} onCheck=${onCheck} onUndo=${canUndo ? onUndo : null} />

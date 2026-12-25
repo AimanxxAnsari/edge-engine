@@ -12,7 +12,7 @@ from dataclasses import replace
 import pytest
 
 from edge_engine.cli import build_parser
-from edge_engine.core import Kind
+from edge_engine.core import HintRefused, Kind
 from edge_engine.loop import Session
 from edge_engine.modules import get_module
 from edge_engine.modules.backgammon import shots as bg_shots
@@ -1244,6 +1244,156 @@ def test_http_takeback(live):
     assert status == 200 and v["visual"]["takebacks"] == 1
     status, v, _ = call(live, "POST", f"/api/sessions/{sid}/undo", {})
     assert status == 409
+
+
+# --- chess paid hints ---------------------------------------------------------------------
+
+CHESS = {"depth": 1, "score_depth": 1}
+
+
+def _chess(seed=1, store=None):
+    return Session(get_module("chess"), seed=seed, config=CHESS, store=store)
+
+
+def _best_square(s):
+    """The engine's best move at the waiting decision, worked out here from the same values
+    the move is scored on, so the test does not trust the hint code."""
+    values = s.module._move_values(s.state)
+    san = max(values, key=values.get)
+    m = s.state.board.parse_san(san)
+    return san, square_name(move_from(m)), square_name(move_to(m))
+
+
+def test_chess_hint_step_one_gives_only_the_piece_and_step_two_the_move():
+    s = _chess()
+    san, frm, to = _best_square(s)
+    first = s.hint()
+    assert first == {"step": 1, "from": frm, "cap": 0.5}
+    clue = s.module.visual(s.state)["clue"]
+    assert clue == {"step": 1, "from": frm}  # no destination, no move name
+    second = s.hint()
+    assert second == {"step": 2, "from": frm, "to": to, "san": san, "cap": 0.0}
+    assert s.hint() == second  # a third ask repeats the move, it costs nothing more
+    assert s.module.visual(s.state)["clue"] == {"step": 2, "from": frm, "to": to, "san": san}
+
+
+def test_nothing_about_the_best_move_is_in_the_view_before_a_hint():
+    pool = SessionPool(None)
+    v = pool.start("chess", seed=1, options=CHESS)
+    assert v["visual"]["clue"] is None and v["visual"]["hint"] is None
+    assert "best" not in json.dumps(v["question"])
+    v = pool.answer(v["id"], v["question"]["choices"][0], 1.0)
+    assert v["visual"]["clue"] is None  # a new decision starts with no clue
+
+
+@pytest.mark.parametrize("steps,points", [(0, 1.0), (1, 0.5), (2, 0.0), (3, 0.0)])
+def test_a_hint_caps_the_points_of_the_best_move(steps, points):
+    s = _chess()
+    san, _, _ = _best_square(s)
+    for _ in range(steps):
+        s.hint()
+    (turn,) = s.answer(san, 1.0)
+    assert turn.score.correct is True  # still the right move
+    assert turn.score.points == points and turn.cap == points
+    assert ("You used a hint" in turn.explanation) == (steps > 0)
+    assert s.module.visual(s.state)["review"][0]["hint"] == min(steps, 2)
+
+
+def test_a_hint_never_raises_the_points_of_a_bad_move():
+    s = _chess()
+    values = s.module._move_values(s.state)
+    worst = min(values, key=values.get)
+    s.hint()
+    (turn,) = s.answer(worst, 1.0)
+    assert turn.score.points == 0.0 and turn.score.correct is False
+
+
+def test_the_history_file_logs_the_capped_points(tmp_path):
+    store = Store(tmp_path / "h.db")
+    s = _chess(store=store)
+    san, _, _ = _best_square(s)
+    s.hint()
+    s.answer(san, 1.0)
+    s.finish()
+    rows = store.conn.execute("SELECT points, correct FROM answers").fetchall()
+    assert [tuple(r) for r in rows] == [(0.5, 1)]
+    store.close()
+
+
+def test_taking_the_move_back_keeps_the_hint_charged():
+    s = _chess()
+    san, frm, _ = _best_square(s)
+    s.hint()
+    (turn,) = s.answer(san, 1.0)
+    assert turn.score.points == 0.5
+    s.undo()  # back to the same position: the clue is still shown and still charged
+    assert s.module.visual(s.state)["clue"] == {"step": 1, "from": frm}
+    (again,) = s.answer(san, 1.0)
+    assert again.score.points == 0.5
+    assert [t.score.points for t in s.out.turns] == [0.5, 0.5]
+
+
+def test_taking_back_the_move_before_a_hinted_one_does_not_reset_it():
+    s = _chess()
+    first = s.question.choices[0]
+    s.answer(first, 1.0)
+    fen = s.state.board.fen()
+    san, _, _ = _best_square(s)
+    s.hint()
+    s.hint()
+    s.undo()  # undo the earlier move, then play it again to come back here
+    s.answer(first, 1.0)
+    assert s.state.board.fen() == fen  # the engine replies the same way
+    (turn,) = s.answer(san, 1.0)
+    assert turn.score.correct is True and turn.score.points == 0.0
+
+
+def test_hints_are_refused_outside_chess_moves():
+    pool = SessionPool(None)
+    for game, opts in (("dice", {}), ("blackjack", {})):
+        v = pool.start(game, seed=1, options=opts)
+        with pytest.raises(ApiError, match="no hints") as e:
+            pool.hint(v["id"])
+        assert e.value.status == 409
+    # Drills: board vision counts and mate in one are not move questions.
+    s = Session(get_module("chess"), seed=1, config={"mode": "drills", "drills": 3})
+    seen = set()
+    while not s.done:
+        seen.add(s.question.category)
+        with pytest.raises(HintRefused):
+            s.hint()
+        s.answer(s.question.choices[0] if s.question.choices else 0.0, 1.0)
+    assert {"piece-moves", "material", "checking-moves", "mate-in-one"} <= seen
+    v = pool.start("chess", seed=1, options=CHESS)
+    v = pool.quit(v["id"])
+    with pytest.raises(ApiError, match="over") as e:
+        pool.hint(v["id"])
+    assert e.value.status == 409
+
+
+def test_no_hint_means_no_change_for_other_games():
+    # The default hook: every game other than chess caps nothing.
+    s = Session(get_module("dice"), seed=5, config={"rounds": 1})
+    assert s.module.points_cap(s.state, s.question) == 1.0
+
+
+def test_http_hint(live):
+    status, v, _ = call(
+        live, "POST", "/api/sessions", {"game": "chess", "seed": 2, "options": CHESS}
+    )
+    sid = v["id"]
+    status, r, _ = call(live, "POST", f"/api/sessions/{sid}/hint", {})
+    assert status == 200 and r["hint"]["step"] == 1 and set(r["hint"]) == {"step", "from", "cap"}
+    assert r["visual"]["clue"] == {"step": 1, "from": r["hint"]["from"]}
+    status, r, _ = call(live, "POST", f"/api/sessions/{sid}/hint", {})
+    assert status == 200 and r["hint"]["step"] == 2
+    status, a, _ = call(
+        live, "POST", f"/api/sessions/{sid}/answer", {"text": r["hint"]["san"], "seconds": 1}
+    )
+    assert a["revealed"][0]["score"]["points"] == 0.0 and a["revealed"][0]["cap"] == 0.0
+    status, v, _ = call(live, "POST", "/api/sessions", {"game": "dice", "seed": 2})
+    status, r, _ = call(live, "POST", f"/api/sessions/{v['id']}/hint", {})
+    assert status == 409 and "no hints" in r["error"]
 
 
 def test_the_page_scripts_ship_with_the_app(live):

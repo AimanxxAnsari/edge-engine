@@ -76,6 +76,7 @@ def turn_view(turn: Turn) -> dict[str, Any]:
             "explanation": turn.explanation,
             "tip": q.tip if q.tip and show_tip(turn) else "",
             "assisted": turn.assisted,
+            "cap": turn.cap,  # below 1 when a paid hint limited the points
         }
     )
 

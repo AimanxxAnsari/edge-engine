@@ -1,7 +1,7 @@
 // Chess page: a board where pieces slide, can be dragged, and are captured into a tray;
-// an eval bar; the best-move arrow after each reveal; and in the side rail the review
-// graph and the move list.
-import { html, useState, useEffect, useRef, useMemo } from "./core.js";
+// an eval bar; the best-move arrow after each reveal; a paid two-step hint; and in the
+// side rail the move list.
+import { html, useState, useEffect, useRef, useMemo, api, useMedia, PHONE } from "./core.js";
 import { motion, AnimatePresence, motionAllowed, play } from "./fx.js";
 
 const FILES = "abcdefgh";
@@ -78,7 +78,7 @@ function Piece({ entry, square, flip, delay, lifted, instant, fading, pressed })
   </${motion.g}>`;
 }
 
-function Arrow({ hint, flip }) {
+function Arrow({ hint, flip, cls = "best-arrow" }) {
   const [x1, y1] = squareXY(hint.from, flip);
   const [x2, y2] = squareXY(hint.to, flip);
   const a = { x: x1 + SQ / 2, y: y1 + SQ / 2 };
@@ -88,15 +88,17 @@ function Arrow({ hint, flip }) {
   const uy = (b.y - a.y) / len;
   const tip = { x: b.x - ux * 10, y: b.y - uy * 10 };
   const head = `${b.x},${b.y} ${tip.x - uy * 11 - ux * 6},${tip.y + ux * 11 - uy * 6} ${tip.x + uy * 11 - ux * 6},${tip.y - ux * 11 - uy * 6}`;
-  return html`<g class="best-arrow" pointer-events="none">
+  return html`<g class=${cls} pointer-events="none" data-move=${hint.from + hint.to}>
     <${motion.line} x1=${a.x} y1=${a.y} x2=${tip.x} y2=${tip.y} initial=${{ pathLength: 0, opacity: 0 }}
       animate=${{ pathLength: 1, opacity: 1 }} transition=${{ duration: 0.35, delay: 0.5 }} />
     <${motion.polygon} points=${head} initial=${{ opacity: 0 }} animate=${{ opacity: 1 }} transition=${{ delay: 0.8 }} />
   </g>`;
 }
 
-function Board({ visual, onMove, disabled }) {
-  const { pieces, flip, last_move: last, check, highlight, moves, hint } = visual;
+// Both trays share the thin bar above the board and `bottom` fills the bar below it, so
+// the board itself gets every pixel of height the screen can spare.
+function Board({ visual, onMove, disabled, bottom = null, strip = null }) {
+  const { pieces, flip, last_move: last, check, highlight, moves, hint, clue } = visual;
   const [selected, setSelected] = useState(null);
   const [promos, setPromos] = useState(null); // moves to choose between
   const [heldState, setHeld] = useState(null); // {from, to, instant, sig}: a move waiting for the server
@@ -234,7 +236,8 @@ function Board({ visual, onMove, disabled }) {
   const ghostEntry = ghost && Object.entries(tracked).find(([sq]) => sq === ghost.from);
   return html`
     <div class="board-wrap">
-      <${Tray} pieces=${flip ? lost.black : lost.white} white=${!flip} label="Lost" />
+      <div class="board-bar trays"><${Tray} pieces=${flip ? lost.black : lost.white} white=${!flip} label="Lost" />
+        <${Tray} pieces=${flip ? lost.white : lost.black} white=${flip} label="Taken" /></div>
       <svg ref=${svgRef} class=${"board" + (live ? " live" : "") + (ghost ? " dragging" : "")} viewBox="0 0 480 480"
         role="img" aria-label=${`chess board, ${visual.side} to move`}
         onPointerDown=${down} onPointerMove=${moveTo} onPointerUp=${up} onPointerCancel=${cancel}
@@ -250,6 +253,8 @@ function Board({ visual, onMove, disabled }) {
         ${checkAt && html`<rect key=${"ck" + check} class="check-glow" x=${checkAt[0]} y=${checkAt[1]}
           width=${SQ} height=${SQ} fill="url(#cb-check)" />`}
         ${coords}
+        ${clue && html`<rect key=${"cf" + clue.from} class="clue-from" x=${at(clue.from)[0] + 2} y=${at(clue.from)[1] + 2}
+          width=${SQ - 4} height=${SQ - 4} />`}
         ${ghost && ghost.over && html`<rect class=${"drop-sq" + (overTarget ? " legal" : "")}
           x=${at(ghost.over)[0] + 2} y=${at(ghost.over)[1] + 2} width=${SQ - 4} height=${SQ - 4} />`}
         ${Object.entries(tracked).map(([square, entry]) => {
@@ -267,13 +272,15 @@ function Board({ visual, onMove, disabled }) {
           return html`<circle key=${"t" + m.to + (m.promotion || "")} cx=${x + SQ / 2} cy=${y + SQ / 2}
             r=${capture ? SQ / 2 - 3 : hot ? 13 : 9} class=${"target" + (capture ? " capture" : "") + (hot ? " hot" : "")} />`;
         })}
-        ${hint && !hint.best && !ghost && html`<${Arrow} key=${hint.from + hint.to + hint.played} hint=${hint} flip=${flip} />`}
+        ${hint && !hint.best && !clue && !ghost && html`<${Arrow} key=${hint.from + hint.to + hint.played} hint=${hint} flip=${flip} />`}
+        ${clue && clue.to && !ghost && html`<${Arrow} key=${"clue" + clue.from + clue.to} hint=${clue} flip=${flip} cls="clue-arrow" />`}
         ${ghost && ghost.touch && ghost.over && html`<circle class=${"drop-halo" + (overTarget ? " legal" : "")}
           cx=${at(ghost.over)[0] + SQ / 2} cy=${at(ghost.over)[1] + SQ / 2} r=${SQ * 0.95} />`}
         ${ghostEntry && html`<g class="ghost" transform=${`translate(${ghost.x} ${ghost.y}) scale(${ghost.touch ? 1.45 : 1.15})`}>
           <text x="0" y="2" class=${"piece " + (ghostEntry[1].p === ghostEntry[1].p.toUpperCase() ? "white" : "black")}>${GLYPHS[ghostEntry[1].p.toLowerCase()] + "\uFE0E"}</text></g>`}
       </svg>
-      <${Tray} pieces=${flip ? lost.white : lost.black} white=${flip} label="Taken" />
+      ${strip}
+      ${bottom && html`<div class="board-bar">${bottom}</div>`}
       ${promos && html`
         <div class="row promo">
           <span>Promote to</span>
@@ -298,13 +305,15 @@ function Tray({ pieces, white, label }) {
   </div>`;
 }
 
-function EvalBar({ review }) {
+// Upright beside the board; on a phone a thin strip under it, so the board can take the
+// whole width of the screen.
+function EvalBar({ review, wide }) {
   const last = review.length ? review[review.length - 1].played : null;
   const pct = last === null ? 50 : last;
   const label = last === null ? "no move yet" : `${pct.toFixed(0)}% for you after your last move`;
   return html`
-    <div class="evalbar" role="img" aria-label=${label} title=${label}>
-      <${motion.div} class="evalfill" initial=${false} animate=${{ height: `${pct}%` }}
+    <div class=${"evalbar" + (wide ? " wide" : "")} role="img" aria-label=${label} title=${label}>
+      <${motion.div} class="evalfill" initial=${false} animate=${wide ? { width: `${pct}%`, height: "100%" } : { height: `${pct}%`, width: "100%" }}
         transition=${{ type: "spring", stiffness: 160, damping: 22 }} />
       <span class="evallabel">${last === null ? "-" : pct.toFixed(0)}</span>
     </div>`;
@@ -532,39 +541,95 @@ function MoveList({ sans }) {
   </div>`;
 }
 
+// The paid hint. The server decides it and records it, so the move then scores less:
+// first the square of the piece to move (at most half points), then the whole move
+// (no points). The page shows only what the server sent back, and only once asked.
+function useClue(view) {
+  const v = view.visual;
+  const key = view.question ? `${view.question.id}:${view.answered}:${(v.sans || []).length}` : "";
+  const [got, setGot] = useState(null); // {key, clue}: the latest reply, for this decision only
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const local = got && got.key === key ? got.clue : null;
+  const server = v.clue || null; // still there after a takeback or a reload
+  const clue = local && (!server || local.step >= server.step) ? local : server;
+  async function ask() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api(`/api/sessions/${view.id}/hint`, {});
+      setGot({ key, clue: r.hint });
+      play("click");
+    } catch (e) {
+      setError(e.message);
+    }
+    setBusy(false);
+  }
+  useEffect(() => setError(""), [key]);
+  return { clue, ask, busy, error };
+}
+
+function ClueButton({ clue, ask, busy }) {
+  if (clue && clue.step >= 2) return null;
+  const label = clue ? "Show the move" : "Hint";
+  const cost = clue ? "no points" : "half points";
+  return html`<button class="quiet clue-btn" onClick=${ask} disabled=${busy}
+    title=${clue ? "Shows the whole best move. Your move then scores no points."
+      : "Lights up the piece to move. Your move then scores at most half."}>
+    ${label} <span class="cost">${cost}</span></button>`;
+}
+
+function ClueLine({ clue }) {
+  if (!clue) return null;
+  return html`<${motion.p} key=${"clue" + clue.step} class="clue-line" role="status"
+    initial=${{ opacity: 0, y: 4 }} animate=${{ opacity: 1, y: 0 }}>
+    ${clue.step >= 2
+      ? html`Hint: <strong>${clue.san}</strong>. This move now scores no points.`
+      : html`Hint: move the piece on <strong>${clue.from}</strong>. This move now scores at most half.`}
+  </${motion.p}>`;
+}
+
 function ChessVisual({ view, onMove }) {
   const v = view.visual;
+  const phone = useMedia(PHONE);
   const canMove = !view.done && view.question && view.question.kind === "decision";
   useEffect(() => { backToGame(); return backToGame; }, [view.id]); // a new game starts live
   const history = v.history || [];
   const replay = useReplay(history);
   const ply = replay.ply;
   const viewing = v.mode === "play" && ply !== null && ply < history.length ? history[ply] : null;
-  const shown = viewing ? { ...v, ...viewing, moves: [], hint: null } : v;
-  const board = html`<${Board} visual=${shown} onMove=${canMove && !viewing ? onMove : null} disabled=${!canMove || !!viewing} />`;
+  const hints = useClue(view);
+  const clue = canMove && !viewing && v.mode === "play" ? hints.clue : null;
+  const shown = viewing ? { ...v, ...viewing, moves: [], hint: null, clue: null } : { ...v, clue };
+  const boardFor = (bottom, strip = null) => html`<${Board} visual=${shown} onMove=${canMove && !viewing ? onMove : null}
+    disabled=${!canMove || !!viewing} bottom=${bottom} strip=${strip} />`;
   if (v.mode === "drills") {
     const kind = v.drill === "mate" ? "Mate in one" : "Board vision";
     const finished = v.drill_no >= v.drills;
-    return html`
-      <div class="panel stage-panel arena chess-stage">
-        <div class="row spread">
-          <h2>${finished ? "All drills done" : `Drill ${v.drill_no + 1} of ${v.drills}: ${kind}`}</h2>
-          <span class="muted">${v.side} to move${v.highlight ? ` · the piece on ${v.highlight} is outlined` : ""}</span>
-        </div>
-        ${board}
-      </div>`;
+    const bottom = html`<span class="bar-text"><strong>${finished ? "All drills done" : `Drill ${v.drill_no + 1} of ${v.drills}: ${kind}`}</strong>
+      <span class="muted"> · ${v.side} to move${v.highlight ? ` · the piece on ${v.highlight} is outlined` : ""}</span></span>`;
+    return html`<div class="chess-stage"><div class="board-row">${boardFor(bottom)}</div></div>`;
   }
+  const yours = canMove && !viewing;
+  // What just happened, in a few words: the best move at your last decision, and any
+  // takeback, forced move or result. The engine's reply shows on the board itself.
+  const after = !viewing && v.hint
+    ? (v.hint.best ? `${v.hint.played} was the engine's best move.` : `Best was ${v.hint.san} (the arrow); you played ${v.hint.played}.`)
+    : "";
+  const notes = [after, ...(viewing ? [] : v.log.filter((l) => !/^(You play|Engine plays) /.test(l)))].filter(Boolean).join(" ");
+  // The bar under the board: the paid hint or the note on the left, controls on the right.
+  const bottom = html`
+    ${clue ? html`<${ClueLine} clue=${clue} />`
+      : notes && html`<p key=${notes} class=${"board-note" + (v.hint && v.hint.best && !viewing ? " good" : "")}>${notes}</p>`}
+    <span class="bar-end">
+      <span class=${"turn-chip" + (yours ? " yours" : "")}>${v.result ? `Game over: ${v.result}` : yours ? `Your move (${v.hero})` : `${v.side} to move`}</span>
+      ${yours && v.mode === "play" && html`<${ClueButton} clue=${clue} ask=${hints.ask} busy=${hints.busy} />`}
+      ${history.length > 1 && html`<button class="quiet" onClick=${replay.playing ? replay.stop : replay.start}>
+        ${replay.playing ? "Stop replay" : "Replay"}</button>`}
+    </span>`;
   return html`
-    <div class="panel stage-panel arena chess-stage">
-      <div class="row spread">
-        <h2>${v.result ? `Game over: ${v.result}` : `You play ${v.hero}`}</h2>
-        <div class="row">
-          <span class=${"turn-chip" + (canMove && !viewing ? " yours" : "")}>${v.side} to move</span>
-          ${history.length > 1 && html`<button class="quiet" onClick=${replay.playing ? replay.stop : replay.start}>
-            ${replay.playing ? "Stop replay" : "Replay game"}</button>`}
-        </div>
-      </div>
-      ${!viewing && v.log.map((line, i) => html`<p key=${i} class="muted">${line}</p>`)}
+    <div class="chess-stage">
       <${AnimatePresence}>${viewing && html`<${motion.div} key="viewing" class="viewing"
         initial=${{ opacity: 0, y: -6 }} animate=${{ opacity: 1, y: 0 }} exit=${{ opacity: 0 }}>
         <span class="viewing-text">${ply === 0 ? "The start position" : `After ${moveNumber(ply)} ${viewing.san}`}${replay.playing ? " · replaying" : ""}</span>
@@ -574,14 +639,11 @@ function ChessVisual({ view, onMove }) {
           <button class="quiet live-btn" onClick=${replay.stop}>Back to game</button>
         </span>
       </${motion.div}>`}</${AnimatePresence}>
-      <div class="row board-row">
-        ${board}
-        <${EvalBar} review=${v.review} />
+      <div class="board-row">
+        ${phone ? boardFor(bottom, html`<${EvalBar} review=${v.review} wide />`)
+          : html`${boardFor(bottom)}<${EvalBar} review=${v.review} />`}
       </div>
-      ${!viewing && v.hint && html`<${motion.p} key=${v.hint.played + v.sans.length} class=${"hint-line " + (v.hint.best ? "good" : "")}
-        initial=${{ opacity: 0, y: 6 }} animate=${{ opacity: 1, y: 0 }}>
-        ${v.hint.best ? `${v.hint.played} was the engine's best move.` : `Best was ${v.hint.san} (the arrow); you played ${v.hint.played}.`}</${motion.p}>`}
-      ${canMove && !viewing && html`<${HintButton} key=${v.sans.length} />`}
+      ${hints.error && html`<p class="error" role="alert">${hints.error}</p>`}
       <${WinGraph} review=${v.review} history=${history} />
     </div>`;
 }
@@ -593,64 +655,15 @@ function ChessSide({ view }) {
   return html`<${MoveList} sans=${v.sans} />`;
 }
 
-// The hint button gives no hint. It offers a little encouragement, then asks whether you are
-// really sure, because life has no take back button (this page does, which is the joke).
-// Original lines; pure fun, nothing is scored or logged.
-const QUOTES = [
-  "Every grandmaster was once a beginner who refused to resign.",
-  "The board is the same for both players. The nerve is not.",
-  "A quiet move today is a winning attack tomorrow.",
-  "You miss every fork you never look for.",
-  "Pawns become queens by walking forward one square at a time.",
-  "Calm hands, sharp eyes, short think, long plan.",
-  "Even the worst position has a best move. Find it.",
-  "Doubt is just calculation that has not finished yet.",
-  "Play the position in front of you, not the one you wish you had.",
-  "Courage is moving the knight when the bishop feels safer.",
-  "The clock is not your enemy. Hesitation is.",
-  "Small edges, stacked patiently, win games.",
-];
-const DOUBTS = [
-  "But are you sure? In life there are no takebacks.",
-  "Lovely. Now, would you bet your career on this move? Life does not do undo.",
-  "Is this the move, or is this the move you will explain to your therapist? No takebacks out there.",
-  "Think of every text you could not unsend. Still sure about this one?",
-  "Somewhere a version of you played the other move and is very happy. Are you that version?",
-  "Your future self is watching this decision. They cannot take it back either.",
-  "Real life has no Take back button. Are you playing like it does?",
-  "Before you commit: did you also commit to that gym membership? Exactly. Sure about this?",
-  "This move will be on your permanent record. Life keeps no draft versions.",
-  "Pause. Breathe. Would you sign a contract this quickly? There are no takebacks in contracts.",
-];
-
-function HintButton() {
-  const [shown, setShown] = useState(null);
-  const pick = (list, not) => {
-    let i;
-    do { i = Math.floor(Math.random() * list.length); } while (list.length > 1 && i === not);
-    return i;
-  };
-  const press = () => {
-    play("click");
-    setShown((s) => ({ q: pick(QUOTES, s && s.q), d: pick(DOUBTS, s && s.d), n: (s ? s.n : 0) + 1 }));
-  };
-  return html`<div>
-    <button class="quiet" onClick=${press} aria-expanded=${!!shown}>Hint</button>
-    <${AnimatePresence}>${shown && html`<${motion.div} key=${shown.n} class="hint-card" role="status"
-      initial=${{ opacity: 0, y: 10, scale: 0.97 }} animate=${{ opacity: 1, y: 0, scale: 1 }} exit=${{ opacity: 0 }}
-      transition=${{ type: "spring", stiffness: 380, damping: 26 }}>
-      <blockquote>${QUOTES[shown.q]}</blockquote>
-      <${motion.p} initial=${{ opacity: 0 }} animate=${{ opacity: 1 }} transition=${{ delay: 0.6 }}>${DOUBTS[shown.d]}</${motion.p}>
-    </${motion.div}>`}</${AnimatePresence}>
-  </div>`;
-}
-
 // What the shell needs to know about this game (see GAMES in app.js).
 export default {
   Visual: ChessVisual,
   Side: ChessSide,
   screen: false,
   boardAnswers: true,
+  // Moves (and mate-in-one answers) are made on the board, so no typed box. The board
+  // vision drills ask for counts, which can only be typed, so they keep it.
+  noText: (view) => !!view.question && view.question.kind === "decision",
   options: [
     { key: "mode", label: "Mode", choices: ["play", "drills"], value: "play" },
     { key: "colour", label: "Colour", choices: ["white", "black"], value: "white" },

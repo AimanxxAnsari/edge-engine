@@ -15,14 +15,17 @@ blackjack, backgammon and poker. Every game still plays in the terminal (`edge-e
 
 ## The look
 
-The pages are styled as a command HUD: deep slate, glass panels with two corners cut and a
-thin line drawn on each cut, a slowly drifting grid behind everything, one amber accent for
-actions and the figures that matter, and cyan for secondary data. Type is IBM Plex (condensed
+The pages are flat, like a calm trading screen: slate surfaces, sections divided by one thin
+quiet line (no boxes, shadows, glows or cut corners), one amber accent for actions and the
+figures that matter, and cyan for secondary data. Buttons are text on a faint tint that deepens
+on hover; the main action is one flat amber fill. Type is IBM Plex (condensed
 for headings and the figures). The top bar carries the wordmark, the game, the live answers
 and points (which count up as they change), a streak of right answers in a row, and three
 toggles: sound, animations and dark mode. All three are remembered in the browser. The theme
 starts from the system setting; a small script applies a saved choice before the page paints,
-so it never flashes the wrong one.
+so it never flashes the wrong one. Switching the theme reveals the new one as a circle growing
+from the button you pressed (instant when animations are off or the browser lacks view
+transitions).
 
 **Motion.** Screens cross-fade, tiles slide in and lift on hover, reveals slide in, cards are
 dealt and turn over (the hole card flips when it is shown), dice tumble when they land, and
@@ -65,9 +68,7 @@ refuses by default. Start the server with
 `tailscale serve 8765`. If the name is wrong, the refusal message names the host it got.
 The icons are drawn by `scripts/make_icons.py`.
 
-**The arena.** Each game opens with a banner: its emblem drawn large, its name in big type
-and one line on what it trains. The game sits on a lit stage, with a spotlight from above and a
-deep shadow. The start page leads with a featured game, a different one each day (picked from
+**The start page** leads with a featured game, a different one each day (picked from
 the date, so it is the same all day), above the two shelves.
 
 **Chess review and replay.** Under the board, a graph shows your win% after each of your moves
@@ -160,9 +161,15 @@ Drag a piece to its square, or tap it to see where it can go and tap the square.
 with a mouse or a finger; on a touch screen the dragged piece rides above your finger so you
 can see where it lands. A promotion asks which piece, and can be cancelled. On a phone, tap
 or slide along the win% graph to put that position on the board, and use Back to game to
-return.
-You can also type the move (`Nf3` or `g1f3`). The move goes through the same question card
-as any other answer, so training wheels work as usual.
+return. Moves are made on the board only: there is no typed box for them (the board vision
+drills, which ask for a count, keep theirs). The move goes through the same question card as
+any other answer, so training wheels work as usual.
+
+**Hint.** The first press lights up the piece to move; the second draws the whole move as an
+arrow. The server picks the hint from the engine's best move, only when you ask. A move after
+the first step scores at most half points, after the second none, and the reveal says a hint
+was used. The cost is kept per position, so taking the move back does not remove it. There
+are no hints in the drills.
 
 Around the board: the engine's last moves, the move list, an eval bar and a review graph.
 Both show **win% for you after each of your moves**, from the engine's view at a shallow

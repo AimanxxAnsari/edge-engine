@@ -10,9 +10,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from .core import GameModule, Kind, Question
+from .core import GameModule, HintRefused, Kind, Question
 from .rng import Rng
-from .scoring import Score, score_answer
+from .scoring import Score, cap_points, score_answer
 from .storage import Store
 
 
@@ -29,6 +29,7 @@ class Turn:
     score: Score
     explanation: str
     assisted: bool = False  # the tutor helped before the answer (scored modes)
+    cap: float = 1.0  # most points the answer could earn; below 1 after a paid hint
 
 
 @dataclass
@@ -141,7 +142,9 @@ class Session:
             truth, explanation = module.truth(state, q), module.explain(state, q)
 
         def judge(answer: Any) -> tuple[Score | None, str]:
-            score = score_answer(q, answer, truth, 0.0) if truth is not None else None
+            if truth is None:
+                return None, module.judge(state, q, answer)
+            score = cap_points(score_answer(q, answer, truth, 0.0), module.points_cap(state, q))
             return score, module.judge(state, q, answer)
 
         return Aid(truth, explanation, module.lesson(state, q), judge)
@@ -177,6 +180,17 @@ class Session:
         self.state = self.module.undo(self.state)
         self._enter_state()
 
+    def hint(self) -> Mapping[str, Any]:
+        """The next step of the game's paid hint for the waiting question.
+
+        The game records it, so the answer's points are capped when it is scored.
+        Raises HintRefused when the game has no hint for this question or the game is over.
+        """
+        q = self.question
+        if q is None:
+            raise HintRefused("the session is over")
+        return self.module.hint(self.state, q)
+
     def quit(self) -> None:
         """Stop early: forecasts still waiting for their outcome are dropped, unscored."""
         self.out.completed = False
@@ -199,8 +213,11 @@ class Session:
         """Score, log and record one answer, then let the game observe it."""
         at_state = self.state
         truth = self.module.truth(at_state, q)
-        score = score_answer(q, answer, truth, seconds)
-        turn = Turn(q, answer, truth, seconds, score, self.module.explain(at_state, q), assisted)
+        # A paid hint lowers the most this answer can earn, before anything is logged.
+        cap = self.module.points_cap(at_state, q)
+        score = cap_points(score_answer(q, answer, truth, seconds), cap)
+        explanation = self.module.explain(at_state, q)
+        turn = Turn(q, answer, truth, seconds, score, explanation, assisted, cap)
         self.out.turns.append(turn)
         if self._store is not None and self.out.session_id is not None:
             self._store.log_answer(self.out.session_id, q, answer, truth, score, seconds, assisted)
