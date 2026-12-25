@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from ...core import GameModule, Kind, Question
+from ...core import GameModule, HintRefused, Kind, Question
 from ...rng import Rng
 from ...scoring import Score
 from .board import (
@@ -27,6 +27,9 @@ from .review import classify, move_accuracy, win_percent
 
 MODES = ("play", "drills")
 PIECE_NAMES = {1: "pawn", 2: "knight", 3: "bishop", 4: "rook", 5: "queen", 6: "king"}
+# Most points a move can earn after each hint step: none, the piece to move, the whole move.
+HINT_CAPS = (1.0, 0.5, 0.0)
+HINT_STEPS = len(HINT_CAPS) - 1
 
 # Mate-in-one puzzles (each is checked by exhaustive search in the tests).
 MATE_IN_ONE = (
@@ -76,6 +79,12 @@ def _board_view(board: Board, flip: bool) -> dict[str, Any]:
     return {"pieces": pieces, "side": side, "flip": flip, "last_move": last, "check": check}
 
 
+def _position_key(board: Board) -> str:
+    """Pieces, side to move, castling and en passant: the position without its clocks, so
+    a hint stays charged however the position is reached again."""
+    return " ".join(board.fen().split()[:4])
+
+
 def _moves_view(board: Board) -> list[dict[str, Any]]:
     """Legal moves as squares plus the SAN the page sends back as the answer."""
     return [
@@ -123,6 +132,10 @@ class ChessState:
     best_moves: list[tuple[str, str, str]] = field(default_factory=list)
     start_fen: str = ""  # where the game began, so the page can replay it
     review_plies: list[int] = field(default_factory=list)  # moves played before each review's move
+    # Hint steps used per position (see _position_key). Never cleared, not even by a
+    # takeback, so taking a move back cannot erase what a hint cost.
+    hints: dict[str, int] = field(default_factory=dict)
+    review_hints: list[int] = field(default_factory=list)  # hint steps used for each review
 
 
 class Chess(GameModule):
@@ -199,6 +212,45 @@ class Chess(GameModule):
             scores = self.engine.score_moves(s.board, s.score_depth)
             s.cache[key] = {s.board.san(m): win_percent(centipawns(v)) for m, v in scores.items()}
         return s.cache[key]
+
+    def _best(self, s: ChessState) -> str:
+        """The engine's best move by the same values the move is scored on, so a move
+        that follows the hint is always scored as best."""
+        values = self._move_values(s)
+        return max(values, key=values.get)
+
+    # --- paid hints ------------------------------------------------------------------------
+
+    def _hint_level(self, s: ChessState) -> int:
+        return s.hints.get(_position_key(s.board), 0)
+
+    def _clue(self, s: ChessState) -> dict[str, Any] | None:
+        """What the hints have shown in this position: nothing, the square of the piece to
+        move (step 1), or the whole best move (step 2)."""
+        level = self._hint_level(s)
+        if level == 0:
+            return None
+        m = s.board.parse_san(self._best(s))
+        clue: dict[str, Any] = {"step": level, "from": square_name(move_from(m))}
+        if level >= 2:
+            clue.update(to=square_name(move_to(m)), san=self._best(s))
+        return clue
+
+    def hint(self, s: ChessState, q: Question) -> dict[str, Any]:
+        """One more step of the hint for your move: first the piece, then the move. A third
+        ask repeats the move. Each step lowers what the move can score (HINT_CAPS)."""
+        if s.mode != "play" or s.done or q.category != "chess-move":
+            raise HintRefused("hints are only for your moves in a game against the engine")
+        key = _position_key(s.board)
+        s.hints[key] = min(HINT_STEPS, s.hints.get(key, 0) + 1)
+        clue = self._clue(s)
+        assert clue is not None
+        return {**clue, "cap": HINT_CAPS[clue["step"]]}
+
+    def points_cap(self, s: ChessState, q: Question) -> float:
+        if q.category != "chess-move":
+            return 1.0
+        return HINT_CAPS[self._hint_level(s)]
 
     # --- drills ------------------------------------------------------------------------
 
@@ -387,10 +439,16 @@ class Chess(GameModule):
             values = self._move_values(s)
             ranked = sorted(values, key=lambda k: -values[k])[:3]
             top = ", ".join(f"{k} ({values[k]:.0f}%)" for k in ranked)
-            return (
+            text = (
                 f"Engine view at depth {s.score_depth} (win% for you after each move; "
                 f"not Stockfish): {top}."
             )
+            level = self._hint_level(s)
+            if level == 1:
+                text += " You used a hint (the piece to move), so this move scores at most half."
+            elif level >= 2:
+                text += " You used a hint (the whole move), so this move scores no points."
+            return text
         b = Board(s.drill.fen)
         if c == "mate-in-one":
             mates = [k for k, v in self.truth(s, q).items() if v]
@@ -414,7 +472,8 @@ class Chess(GameModule):
             s.pending = answer
             values = self._move_values(s)
             best = max(values.values())
-            best_san = max(values, key=values.get)
+            best_san = self._best(s)
+            s.review_hints.append(self._hint_level(s))
             bm = s.board.parse_san(best_san)
             s.best_moves.append((best_san, square_name(move_from(bm)), square_name(move_to(bm))))
             s.reviews.append(
@@ -462,6 +521,8 @@ class Chess(GameModule):
             takebacks=s.takebacks,
             # The best move at your last decision: the reveal already named it.
             hint=self._hint(s),
+            # What you paid a hint to see in this position; nothing until you ask.
+            clue=self._clue(s) if your_turn else None,
             # Every position of the game so far, for the page's replay: all already played.
             history=self._history(s),
             # Win% for you after each of your moves: already revealed, so safe to show.
@@ -474,6 +535,7 @@ class Chess(GameModule):
                     "taken": i in s.taken,
                     # the position just after this move; none for a move taken back
                     "ply": None if i in s.taken else s.review_plies[i] + 1,
+                    "hint": s.review_hints[i],
                 }
                 for i, (san, best, played, label) in enumerate(s.reviews)
             ],
@@ -510,6 +572,12 @@ class Chess(GameModule):
             bad = [f"{san} (−{b - a:.0f}% win)" for san, b, a, _ in worst if b - a >= 5]
             if bad:
                 lines.append("Biggest drops: " + ", ".join(bad) + ".")
+        hinted = sum(1 for h in s.review_hints if h)
+        if hinted:
+            lines.append(
+                f"You used a hint on {hinted} move{'s' if hinted > 1 else ''}; "
+                "those score at most half (the piece) or nothing (the move)."
+            )
         if s.takebacks:
             n = s.takebacks
             lines.append(

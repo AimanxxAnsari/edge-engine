@@ -15,6 +15,10 @@ if TYPE_CHECKING:
     from .storage import CategoryStats
 
 
+class HintRefused(ValueError):
+    """A hint was asked for where the game gives none (wrong game, wrong question)."""
+
+
 class Kind(str, Enum):
     POINT = "point"  # "what is your equity?" -> a number
     DECISION = "decision"  # "hit or stand?" -> one of the choices
@@ -116,6 +120,21 @@ class GameModule(ABC):
         """Take back the player's last decision; return the state to ask it again from.
         Answers already scored stay scored and logged."""
         raise ValueError(f"{self.name} has no takebacks")
+
+    def hint(self, state: Any, question: Question) -> Mapping[str, Any]:
+        """Give the next step of a paid hint for the waiting question. Optional.
+
+        The game records how far the hints went, so points_cap() can charge for them.
+        Raises HintRefused where there is no hint to give.
+        """
+        raise HintRefused(f"{self.name} has no hints")
+
+    def points_cap(self, state: Any, question: Question) -> float:
+        """The most points an answer to this question can still earn, in [0, 1]. Optional.
+
+        Lower than 1 once a paid hint was used; the loop applies it before logging.
+        """
+        return 1.0
 
     def visual(self, state: Any) -> Mapping[str, Any]:
         """Web app: plain data the game's page draws (dice, cards, boards). Optional.

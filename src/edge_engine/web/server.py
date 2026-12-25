@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from ..core import Kind
+from ..core import HintRefused, Kind
 from ..loop import Session
 from ..modules import REGISTRY, get_module
 from ..scoring import score_answer
@@ -185,6 +185,17 @@ class SessionPool:
             return {"match": False}
         truth = session.module.truth(session.state, q)
         return {"match": score_answer(q, answer, truth, 0.0).correct is True}
+
+    def hint(self, sid: str) -> dict[str, Any]:
+        """The next step of a paid hint (chess moves: the piece, then the move). The page
+        gets the hint only from here, only when asked, and the move it helps with scores
+        less. Answers 409 where the game gives no hint."""
+        session = self._session(sid)
+        try:
+            clue = session.hint()
+        except HintRefused as e:
+            raise ApiError(HTTPStatus.CONFLICT, str(e)) from None
+        return {"hint": clue, **self._view(sid, session)}
 
     def undo(self, sid: str) -> dict[str, Any]:
         """Take back the last decision (chess). The taken-back answer stays logged."""
@@ -375,6 +386,8 @@ def make_handler(
                     return pool.quit(sid)
                 if action == "undo":
                     return pool.undo(sid)
+                if action == "hint":
+                    return pool.hint(sid)
                 if action == "probe":
                     return pool.probe(sid, _field(body, "text", str, ""))
             raise ApiError(HTTPStatus.NOT_FOUND, "not found")
